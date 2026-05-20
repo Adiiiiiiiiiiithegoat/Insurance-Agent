@@ -1,0 +1,48 @@
+# ── Base Rate ────────────────────────────────────────────────────────────────
+base_rate:
+  comprehensive: 0.025        # 2.5% of car value
+  third_party: 100            # fixed OMR 100
+
+# ── Age Loadings (% added to base premium) ───────────────────────────────────
+age_loadings:
+  under_21: 0.80              # +80%
+  21_to_24: 0.40              # +40%
+  25_to_29: 0.10              # +10%
+  30_to_55: 0.00              # baseline
+  56_to_70: 0.05              # +5%
+  over_70:  0.20              # +20%
+
+# ── Driving Experience Loadings ───────────────────────────────────────────────
+experience_loadings:
+  under_1_year:  0.25         # +25%
+  1_to_2_years:  0.15         # +15%
+  3_to_5_years:  0.05         # +5%
+  over_5_years:  0.00         # no loading
+
+# ── Accident History Loadings ─────────────────────────────────────────────────
+accident_loadings:
+  0_accidents:      0.00      # no loading
+  1_accident:       0.25      # +25%
+  2_accidents:      0.50      # +50%
+  3_plus_accidents: 0.75      # +75%
+
+# ── No Claims Discount ────────────────────────────────────────────────────────
+no_claims_discount:
+  0_years: 0.00               # no discount
+  1_year:  0.10               # -10%
+  2_years: 0.15               # -15%
+  3_plus:  0.20               # -20%
+
+# ── Add-ons ───────────────────────────────────────────────────────────────────
+addons:
+  agency_repair:        0.15  # +15% of base premium
+  gcc_extension:        45    # flat OMR 45
+  roadside_assistance:  15    # flat OMR 15
+  personal_accident:    12    # flat OMR 12
+  natural_perils:       20    # flat OMR 20
+
+# ── VAT ───────────────────────────────────────────────────────────────────────
+vat: 0.05                     # 5%
+
+# ── Minimum Premium ───────────────────────────────────────────────────────────
+minimum_premium: 80           # OMR 80 minimum regardless of calculation

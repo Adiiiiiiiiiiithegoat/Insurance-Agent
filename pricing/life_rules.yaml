@@ -1,0 +1,66 @@
+# ── Base Rate ─────────────────────────────────────────────────────────────────
+# Base rate per OMR 1,000 of coverage amount (annual premium)
+base_rate_per_1000: 1.20      # OMR 1.20 per OMR 1,000 coverage
+
+# ── Policy Types ──────────────────────────────────────────────────────────────
+policy_type_multipliers:
+  term:           1.00        # baseline — cheapest
+  whole_life:     4.50        # permanent, builds cash value
+  universal_life: 2.80        # flexible permanent
+
+# ── Term Length Multipliers (for term policies only) ─────────────────────────
+term_length_multipliers:
+  10_years:  1.00             # baseline
+  15_years:  1.15             # +15%
+  20_years:  1.30             # +30%
+  25_years:  1.45             # +45%
+  30_years:  1.60             # +60%
+
+# ── Age Factors ───────────────────────────────────────────────────────────────
+age_factors:
+  18_to_25:  1.00             # lowest risk — baseline
+  26_to_30:  1.15
+  31_to_35:  1.35
+  36_to_40:  1.65
+  41_to_45:  2.10
+  46_to_50:  2.80
+  51_to_55:  3.70
+  56_to_60:  5.00
+  61_to_65:  7.00
+  over_65:   10.00            # highest risk
+
+# ── Gender Factor ─────────────────────────────────────────────────────────────
+gender_factors:
+  male:   1.00                # baseline
+  female: 0.85                # women live longer, lower risk
+
+# ── Smoker Factor ─────────────────────────────────────────────────────────────
+smoker_factors:
+  non_smoker: 1.00
+  smoker:     2.50            # smokers pay 2.5x more
+
+# ── Health Class ──────────────────────────────────────────────────────────────
+health_factors:
+  excellent:     0.80         # -20% discount
+  good:          1.00         # baseline
+  average:       1.30         # +30%
+  below_average: 1.75         # +75%
+
+# ── Occupation Risk ───────────────────────────────────────────────────────────
+occupation_factors:
+  low_risk:    1.00           # office workers, teachers, etc.
+  medium_risk: 1.20           # drivers, salespeople, etc.
+  high_risk:   1.60           # construction, mining, military, etc.
+
+# ── Optional Riders (flat OMR amounts annual) ────────────────────────────────
+riders:
+  accidental_death_benefit: 50     # doubles payout if death by accident
+  critical_illness:         120    # pays out on diagnosis of major illness
+  disability_waiver:        35     # waives premiums if disabled
+  child_term_rider:         25     # covers children under the policy
+
+# ── VAT ───────────────────────────────────────────────────────────────────────
+vat: 0.05
+
+# ── Minimum Premium ───────────────────────────────────────────────────────────
+minimum_premium: 50           # OMR 50 per year minimum
