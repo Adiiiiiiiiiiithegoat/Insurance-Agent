@@ -1,0 +1,55 @@
+name: Travel Insurance
+
+# Questions asked in this order. type: int | choice | bool
+fields:
+  trip_days:
+    type: int
+    min: 1
+    max: 365
+    label: trip length in days
+    question: How many days will your trip last?
+  destination:
+    type: choice
+    options: [gcc, asia, europe, worldwide]
+    label: destination region (GCC, Asia, Europe, or worldwide incl. USA)
+    question: Where are you travelling - GCC, Asia, Europe, or worldwide (including the USA)?
+  traveller_age:
+    type: int
+    min: 0
+    max: 85
+    label: age of the oldest traveller
+    question: How old is the oldest person travelling?
+  travellers:
+    type: int
+    min: 1
+    max: 10
+    label: number of travellers
+    question: How many people are travelling?
+
+# ── Pricing ──────────────────────────────────────────────────────────────────
+base:
+  flat: 3                     # OMR 3 per policy
+  per_unit:
+    trip_days: 0.6            # OMR 0.60 per day
+
+factors:
+  destination:
+    gcc: 0.70
+    asia: 1.00
+    europe: 1.30              # Schengen-compliant cover
+    worldwide: 1.90           # includes USA/Canada medical costs
+  traveller_age:              # bands: first band whose max >= age
+    - {max: 17, factor: 0.70}
+    - {max: 60, factor: 1.00}
+    - {max: 70, factor: 1.80}
+    - {max: 85, factor: 3.00}
+
+multiply_by: [travellers]     # premium is per traveller
+
+addons:
+  winter_sports: 8            # flat OMR
+  trip_cancellation: 0.25     # 25% of base premium
+  gadget_cover: 6
+
+vat: 0.05
+minimum_premium: 5

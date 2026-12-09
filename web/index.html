@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insurance Agent: demo page</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 48px auto;
+    padding: 0 20px; color: #1b1b1b; line-height: 1.6; }
+  h1 { color: #0f5c4d; margin-bottom: 4px; }
+  code, pre { background: #f1f4f3; border-radius: 6px; }
+  code { padding: 1px 5px; }
+  pre { padding: 12px 14px; overflow-x: auto; }
+  .muted { color: #5c6662; }
+</style>
+</head>
+<body>
+<h1>Insurance Agent</h1>
+<p class="muted">Demo host page. The chat bubble in the bottom-right corner is the embeddable widget.</p>
+
+<h2>Try it</h2>
+<ul>
+  <li>"I want a motor insurance quote"</li>
+  <li>"Is theft covered under comprehensive cover?"</li>
+  <li>"Travel insurance for 2 people, 10 days in Europe"</li>
+  <li>«أريد تأمين صحي لعائلتي»</li>
+  <li>After a quote: "what if I had 1 accident?" or "change my car value to 15000"</li>
+</ul>
+
+<h2>Embed on any website</h2>
+<pre><code>&lt;script src="<span id="origin"></span>/widget.js" defer&gt;&lt;/script&gt;</code></pre>
+<p class="muted">Allow the site in <code>ALLOWED_ORIGINS</code> in <code>.env</code>. Pricing rules and quote history live at <a href="/admin">/admin</a>.</p>
+
+<script>document.getElementById("origin").textContent = location.origin;</script>
+<script src="/widget.js" defer></script>
+</body>
+</html>

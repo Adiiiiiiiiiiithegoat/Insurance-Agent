@@ -1,0 +1,60 @@
+name: Home Insurance
+
+fields:
+  property_type:
+    type: choice
+    options: [apartment, villa, townhouse]
+    label: property type (apartment, villa, or townhouse)
+    question: Is the home an apartment, villa, or townhouse?
+  building_value:
+    type: int
+    min: 0
+    max: 2000000
+    label: building value in OMR (0 if renting)
+    question: What is the rebuild value of the building in OMR? (say 0 if you rent)
+  contents_value:
+    type: int
+    min: 0
+    max: 500000
+    label: contents value in OMR
+    question: Roughly how much are your belongings (furniture, electronics, etc.) worth in OMR?
+  security_alarm:
+    type: bool
+    label: whether the home has a security alarm
+    question: Does the home have a monitored security alarm?
+  claims_last_3_years:
+    type: int
+    min: 0
+    max: 20
+    label: number of home insurance claims in the last 3 years
+    question: How many home insurance claims have you made in the last 3 years?
+
+# ── Pricing ──────────────────────────────────────────────────────────────────
+base:
+  flat: 10
+  per_unit:
+    building_value: 0.0012    # 0.12% of building value
+    contents_value: 0.004     # 0.4% of contents value
+
+factors:
+  property_type:
+    apartment: 0.90
+    villa: 1.00
+    townhouse: 0.95
+  security_alarm:
+    true: 0.90                # 10% discount
+    false: 1.00
+  claims_last_3_years:
+    - {max: 0, factor: 1.00}
+    - {max: 1, factor: 1.20}
+    - {max: 2, factor: 1.45}
+    - {max: 20, factor: 1.80}
+
+addons:
+  accidental_damage: 0.20     # 20% of base premium
+  personal_belongings_outside_home: 15
+  loss_of_rent: 12
+  natural_perils: 25          # cyclone / flood cover
+
+vat: 0.05
+minimum_premium: 35

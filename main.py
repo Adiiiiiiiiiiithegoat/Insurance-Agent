@@ -1,161 +1,24 @@
-from dotenv import load_dotenv
-import os
-import requests
 import json
+import re
 from rag.retriever import search
-from agent.schema import empty_motor_schema, empty_life_schema, is_ready_for_quote, missing_fields
+from llm import ask as call_groq, ask_json, LANG
+from agent.schema import (empty_motor_schema, empty_life_schema, empty_schema, is_ready_for_quote,
+                          missing_fields, coerce)
 from agent.collector import (extract_schema_from_conversation, get_next_question,
-                              detect_mid_question_intent, explain_insurance_term)
+                              detect_mid_question_intent, explain_insurance_term, quick_answer)
 from pricing.engine import calculate_premium, format_quote, calculate_premium_range, format_range_quote
 from pricing.life_engine import calculate_life_premium, format_life_quote
-
-load_dotenv()
-
-# ── Single source of truth for Groq config ───────────────────────────────────
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "llama-3.1-8b-instant"
-
-
-def groq_headers():
-    return {
-        "Authorization": f"Bearer {os.getenv('GROQ_API_KEY')}",
-        "Content-Type": "application/json"
-    }
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def add_user_message(messages, text):
-    messages.append({"role": "user", "content": text})
-
-
-def add_assistant_message(messages, text):
-    messages.append({"role": "assistant", "content": text})
-
-
-def call_groq(messages, max_tokens=100, temperature=0):
-    """Call Groq with full HTTP + content validation. Always returns a non-empty string or None."""
-    try:
-        response = requests.post(
-            url=GROQ_URL,
-            headers=groq_headers(),
-            json={
-                "model": GROQ_MODEL,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature
-            },
-            timeout=30
-        )
-        if response.status_code != 200:
-            print(f"[Groq error] HTTP {response.status_code}: {response.text[:200]}")
-            return None
-        # Guard: response body might not be JSON on certain errors
-        try:
-            data = response.json()
-        except (json.JSONDecodeError, ValueError):
-            print(f"[Groq error] Response was not JSON: {response.text[:200]}")
-            return None
-        if "error" in data:
-            print(f"[Groq error] {data['error']}")
-            return None
-        content = data["choices"][0]["message"]["content"]
-        # Treat blank/whitespace-only content the same as None
-        return content if content and content.strip() else None
-    except requests.exceptions.Timeout:
-        print("[Groq error] Request timed out")
-        return None
-    except requests.exceptions.RequestException as e:
-        print(f"[Groq error] Network error: {e}")
-        return None
-    except (KeyError, IndexError) as e:
-        print(f"[Groq error] Unexpected response shape: {e}")
-        return None
+from pricing import generic
+from utils.logger import log_quote
 
 
 def call_groq_json(messages, max_tokens=150, temperature=0, context=""):
-    """
-    Call Groq and parse the response as JSON.
-    Returns parsed dict/list on success, or None on any failure.
-    Handles markdown fences, leading text, and empty responses gracefully.
-    """
-    raw = call_groq(messages, max_tokens=max_tokens, temperature=temperature)
-    if not raw:
-        return None
-
-    # Strip markdown fences if model wrapped the JSON
-    cleaned = raw.strip()
-    if "```" in cleaned:
-        # Extract content between fences
-        parts = cleaned.split("```")
-        for part in parts:
-            part = part.strip()
-            if part.startswith("json"):
-                part = part[4:].strip()
-            if part.startswith("{") or part.startswith("["):
-                cleaned = part
-                break
-
-    # If model prefixed the JSON with prose, find the first { or [
-    if not cleaned.startswith("{") and not cleaned.startswith("["):
-        brace = cleaned.find("{")
-        bracket = cleaned.find("[")
-        start = min(x for x in [brace, bracket] if x != -1) if any(x != -1 for x in [brace, bracket]) else -1
-        if start != -1:
-            cleaned = cleaned[start:]
-
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError as e:
-        if context:
-            print(f"[{context}] JSON parse failed. Raw: {repr(raw[:200])}")
-        return None
+    return ask_json(messages, max_tokens=max_tokens, context=context)
 
 
-# ── Streaming ─────────────────────────────────────────────────────────────────
-
-def stream_response(messages):
-    try:
-        response = requests.post(
-            url=GROQ_URL,
-            headers=groq_headers(),
-            json={
-                "model": GROQ_MODEL,
-                "messages": messages,
-                "max_tokens": 2000,
-                "temperature": 0.3,
-                "stream": True
-            },
-            stream=True,
-            timeout=60
-        )
-        if response.status_code != 200:
-            print(f"[Stream error] HTTP {response.status_code}: {response.text[:200]}")
-            return None
-    except requests.exceptions.RequestException as e:
-        print(f"[Stream error] {e}")
-        return None
-
-    full_response = ""
-    for chunk in response.iter_lines():
-        if chunk:
-            chunk_str = chunk.decode("utf-8")
-            if chunk_str.startswith(":"):
-                continue
-            if chunk_str.startswith("data: "):
-                chunk_str = chunk_str[6:]
-                if chunk_str == "[DONE]":
-                    break
-                try:
-                    data = json.loads(chunk_str)
-                    delta = data["choices"][0]["delta"].get("content", "")
-                    if delta:
-                        print(delta, end="", flush=True)
-                        full_response += delta
-                except (json.JSONDecodeError, KeyError, IndexError):
-                    pass
-
-    print()
-    return full_response if full_response.strip() else None
+def respond(messages):
+    """Customer-facing answer, in the user's language."""
+    return call_groq(messages, max_tokens=1000, temperature=0.3, reply=True)
 
 # ── RAG ───────────────────────────────────────────────────────────────────────
 
@@ -171,7 +34,7 @@ def get_rag_context(user_message):
 
 # ── System Prompt ─────────────────────────────────────────────────────────────
 
-SYSTEM_PROMPT = """You are a helpful assistant that specializes in motor and life insurance.
+SYSTEM_PROMPT = """You are a helpful assistant that specializes in motor, life, home, health and travel insurance in Oman.
 You can answer general questions on any topic, but you are especially knowledgeable about insurance policies.
 When policy excerpts are provided, base your insurance answers on those excerpts.
 If unsure about an insurance detail, say so honestly.
@@ -211,27 +74,29 @@ Reply with only one word: quote, update, whatif, policy, or general"""
 
 
 def detect_insurance_type(user_message):
+    types = ["motor", "life"] + generic.products()
     result = call_groq([{
         "role": "user",
-        "content": f"""Does this message mention motor/car/vehicle insurance or life insurance?
+        "content": f"""Which kind of insurance does this message (English or Arabic) ask about?
+motor = car/vehicle, life = life cover, home = house/apartment/contents, health = medical, travel = trips abroad.
 Message: {user_message}
-Reply with exactly one word: motor, life, or unclear"""
+Reply with exactly one word: {", ".join(types)}, or unclear"""
     }], max_tokens=5, temperature=0)
 
     if not result:
         return "unclear"
     result = result.strip().lower()
-    if "motor" in result or "car" in result:
+    if "car" in result:
         return "motor"
-    elif "life" in result:
-        return "life"
-    return "unclear"
+    return next((t for t in types if t in result), "unclear")
 
 # ── Quote Calculation ─────────────────────────────────────────────────────────
 
 def calculate_and_present(schema, messages):
     """Run validation, calculate premium, present to user."""
-    if schema.get("type") == "life":
+    if schema.get("type") in generic.products():
+        errors = generic.validate(schema)
+    elif schema.get("type") == "life":
         from pricing.life_engine import validate_life_inputs
         errors = validate_life_inputs(schema)
     else:
@@ -245,8 +110,16 @@ def calculate_and_present(schema, messages):
         error_msg += "\nCould you double-check these?"
         return error_msg
 
-    if schema.get("type") == "life":
+    if schema.get("type") in generic.products():
+        breakdown = generic.calculate(schema)
+        quote_text = generic.format_quote(breakdown)
+        log_quote(schema, breakdown["final_premium"])
+        profile_summary = "".join(f"\n- {spec['label'].split(' (')[0]}: {schema[f]}"
+                                  for f, spec in generic.fields(schema["type"]).items())
+        profile_summary += f"\n- Add-ons: {', '.join(schema['addons']) or 'None'}"
+    elif schema.get("type") == "life":
         breakdown = calculate_life_premium(schema)
+        log_quote(schema, breakdown["final_premium"])
         quote_text = format_life_quote(breakdown)
         profile_summary = f"""
 - Coverage: OMR {schema['coverage_amount']:,}
@@ -261,9 +134,11 @@ def calculate_and_present(schema, messages):
         if is_range:
             worst, best = calculate_premium_range(schema)
             quote_text = format_range_quote(worst, best)
+            log_quote(schema, best["final_premium"], worst["final_premium"])
         else:
             breakdown = calculate_premium(schema)
             quote_text = format_quote(breakdown)
+            log_quote(schema, breakdown["final_premium"])
         profile_summary = f"""
 - Car value: OMR {schema['car_value']}
 - Coverage: {schema['coverage_type']}
@@ -272,26 +147,24 @@ def calculate_and_present(schema, messages):
 - Claim-free years: {schema.get('claim_free_years') or f"{schema.get('claim_free_years_min')}-{schema.get('claim_free_years_max')}"}
 - Add-ons: {schema['addons'] if schema['addons'] else 'None'}"""
 
-    present_prompt = f"""Present this insurance quote to the customer naturally and professionally.
-Use OMR as currency. Format as a clean structured list.
-After the quote mention they can:
-- Ask "what if I change X" to see how changes affect the premium
-- Say "change my X to Y" to update a specific value and get a new quote
-- Ask any questions about the policy
-Keep it concise.
-
-Quote:
-{quote_text}
-
-Profile:{profile_summary}"""
-
-    full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [{"role": "user", "content": present_prompt}]
-    print("AI: ", end="", flush=True)
-    return stream_response(full_messages)
+    # The quote is shown exactly as the pricing engine produced it: no model rewording of money figures.
+    if LANG.get() == "ar":
+        return (f"إليك عرض السعر بناءً على بياناتك:{profile_summary}\n\n{quote_text}\n\n"
+                "يمكنك أن تسأل «ماذا لو غيّرت ...؟» لمعرفة أثر أي تغيير، أو تقول «غيّر ... إلى ...» لتحديث العرض، "
+                "أو تسأل أي سؤال عن الوثيقة.")
+    return (f"Here's your quote, based on:{profile_summary}\n\n{quote_text}\n\n"
+            "You can ask \"what if I change X?\" to see how a change affects the price, say \"change my X to Y\" "
+            "to update the quote, or ask anything about the policy.")
 
 # ── Quote Flow ────────────────────────────────────────────────────────────────
 
 def handle_quote_flow(user_message, messages, schema):
+    if not schema.get("type"):  # we asked "which insurance?" and this is the answer
+        insurance_type = detect_insurance_type(user_message)
+        if insurance_type == "unclear":
+            return CLARIFY_TYPE, schema, True
+        schema = start_quote(insurance_type, schema)  # then read any details they already gave
+
     missing = missing_fields(schema)
     if missing:
         current_field = missing[0]
@@ -302,21 +175,24 @@ def handle_quote_flow(user_message, messages, schema):
             # Force re-ask of the SAME field, don't advance to next
             next_q = get_next_question(schema, messages, force_field=current_field)
             full_answer = f"{explanation}\n\n{next_q}"
-            print("AI: ", end="", flush=True)
-            print(full_answer)
             return full_answer, schema, True
-    # ... rest of function unchanged
 
-    updated_schema = extract_schema_from_conversation(messages, schema)
-    schema.update(updated_schema)
+    before = {k: v for k, v in schema.items() if not k.startswith("_")}
+    plain = quick_answer(schema, missing[0], user_message) if missing else None
+    schema.update(plain or extract_schema_from_conversation(messages, schema))
+    coerce(schema)
+
+    understood_nothing = before == {k: v for k, v in schema.items() if not k.startswith("_")}
+    if missing and schema.get("_asked_fields") and understood_nothing:  # ask the same thing again
+        again = get_next_question(schema, messages, force_field=missing[0])
+        sorry = "عذراً، لم أفهم ذلك. " if LANG.get() == "ar" else "Sorry, I didn't catch that. "
+        return sorry + again, schema, True
 
     if is_ready_for_quote(schema):
         answer = calculate_and_present(schema, messages)
         return answer, schema, False
     else:
         next_q = get_next_question(schema, messages)
-        print("AI: ", end="", flush=True)
-        print(next_q)
         return next_q, schema, True
 
 # ── Update Handler ────────────────────────────────────────────────────────────
@@ -326,6 +202,35 @@ MOTOR_FIELDS = {"car_value", "coverage_type", "driver_age", "experience_years",
                 "accidents_last_3_years", "claim_free_years", "addons"}
 LIFE_FIELDS = {"coverage_amount", "policy_type", "term_years", "age", "gender",
                "smoker", "health_class", "occupation_risk", "riders"}
+
+def valid_fields_for(schema):
+    t = schema.get("type", "motor")
+    if t in generic.products():
+        return set(generic.fields(t)) | {"addons"}
+    return LIFE_FIELDS if t == "life" else MOTOR_FIELDS
+
+
+def enum_hints(schema):
+    """Valid values for choice fields, for the LLM prompt."""
+    t = schema.get("type", "motor")
+    if t in generic.products():
+        return "\n".join(f"{f} valid values: {', '.join(s['options'])}"
+                         for f, s in generic.fields(t).items() if s["type"] == "choice")
+    return """health_class valid values: excellent, good, average, below_average
+coverage_type valid values: comprehensive, third_party
+policy_type valid values: term, whole_life, universal_life
+occupation_risk valid values: low_risk, medium_risk, high_risk"""
+
+
+def price(schema):
+    """Final premium for any insurance type (range quotes priced at the low claim-free end)."""
+    if schema.get("type") in generic.products():
+        return generic.calculate(schema)["final_premium"]
+    if schema.get("type") == "life":
+        return calculate_life_premium(schema)["final_premium"]
+    s = dict(schema, claim_free_years=schema.get("claim_free_years") or schema.get("claim_free_years_min") or 0)
+    return calculate_premium(s)["final_premium"]
+
 
 # Human-readable aliases the user might say → actual field names
 FIELD_ALIASES = {
@@ -389,8 +294,7 @@ def _parse_update_from_message(user_message, schema):
     Returns (field, value) or (None, None).
     """
     msg_lower = user_message.lower().strip()
-    insurance_type = schema.get("type", "motor")
-    valid_fields = LIFE_FIELDS if insurance_type == "life" else MOTOR_FIELDS
+    valid_fields = valid_fields_for(schema)
 
     # Resolve field alias
     detected_field = None
@@ -424,10 +328,11 @@ def _parse_update_from_message(user_message, schema):
             return detected_field, False
 
     # For numeric fields — extract first number found
-    if detected_field in {"car_value", "coverage_amount", "driver_age", "age",
-                          "experience_years", "accidents_last_3_years", "claim_free_years",
-                          "term_years"}:
-        import re
+    numeric = {"car_value", "coverage_amount", "driver_age", "age", "experience_years",
+               "accidents_last_3_years", "claim_free_years", "term_years"}
+    if schema.get("type") in generic.products():
+        numeric |= {f for f, s in generic.fields(schema["type"]).items() if s["type"] == "int"}
+    if detected_field in numeric:
         nums = re.findall(r'\d+(?:,\d+)*(?:\.\d+)?', user_message.replace(",", ""))
         if nums:
             try:
@@ -451,14 +356,14 @@ def handle_update(user_message, messages, schema):
     # Step 2: If local parse got both field and value, apply directly
     if field and value is not None:
         schema[field] = value
-        print("AI: ", end="", flush=True)
+        coerce(schema)
         return calculate_and_present(schema, messages)
 
     # Step 3: Fall back to LLM — but with a much tighter, safer prompt
     insurance_type = schema.get("type", "motor")
-    valid_fields = sorted(LIFE_FIELDS if insurance_type == "life" else MOTOR_FIELDS)
+    valid_fields = sorted(valid_fields_for(schema))
 
-    prompt = f"""Extract the field and new value from this insurance update request.
+    prompt = f"""Extract the field and new value from this insurance update request (English or Arabic).
 
 Schema type: {insurance_type}
 Valid fields: {valid_fields}
@@ -472,10 +377,7 @@ Example responses:
 {{"field": "smoker", "value": true}}
 {{"field": null, "value": null}}
 
-health_class valid values: excellent, good, average, below_average
-coverage_type valid values: comprehensive, third_party
-policy_type valid values: term, whole_life, universal_life
-occupation_risk valid values: low_risk, medium_risk, high_risk
+{enum_hints(schema)}
 
 JSON only:"""
 
@@ -490,15 +392,13 @@ JSON only:"""
         # Step 4: If LLM also failed but we at least know the field, ask user for value
         if field:
             ask = f"What would you like to change your {field.replace('_', ' ')} to?"
-            print("AI: ", end="", flush=True)
-            print(ask)
             return ask
         return None
 
     detected_field = change.get("field")
     detected_value = change.get("value")
 
-    if not detected_field:
+    if detected_field not in valid_fields_for(schema):
         return None
 
     # Normalise value through aliases if it's a string enum
@@ -509,12 +409,10 @@ JSON only:"""
 
     if detected_value is None:
         ask = f"What would you like to change your {detected_field.replace('_', ' ')} to?"
-        print("AI: ", end="", flush=True)
-        print(ask)
         return ask
 
     schema[detected_field] = detected_value
-    print("AI: ", end="", flush=True)
+    coerce(schema)
     return calculate_and_present(schema, messages)
 
 # ── What-If Handler ───────────────────────────────────────────────────────────
@@ -525,9 +423,9 @@ def handle_whatif(user_message, messages, schema):
         return None
 
     insurance_type = schema.get("type", "motor")
-    valid_fields = sorted(LIFE_FIELDS if insurance_type == "life" else MOTOR_FIELDS)
+    valid_fields = sorted(valid_fields_for(schema))
 
-    prompt = f"""Extract the hypothetical field change from this what-if question.
+    prompt = f"""Extract the hypothetical field change from this what-if question (English or Arabic).
 
 Schema type: {insurance_type}
 Valid fields: {valid_fields}
@@ -540,9 +438,7 @@ Example responses:
 {{"field": "car_value", "value": 15000}}
 {{"field": null, "value": null}}
 
-health_class valid values: excellent, good, average, below_average
-coverage_type valid values: comprehensive, third_party
-occupation_risk valid values: low_risk, medium_risk, high_risk
+{enum_hints(schema)}
 
 JSON only:"""
 
@@ -553,7 +449,7 @@ JSON only:"""
         context="handle_whatif"
     )
 
-    if not change or not change.get("field"):
+    if not change or change.get("field") not in valid_fields_for(schema):
         return None
 
     detected_field = change["field"]
@@ -568,23 +464,11 @@ JSON only:"""
     if detected_value is None:
         return None
 
-    hypothetical = schema.copy()
-    hypothetical[detected_field] = detected_value
+    hypothetical = coerce(dict(schema, **{detected_field: detected_value}))
 
     try:
-        if schema.get("type") == "life":
-            original = calculate_life_premium(schema)
-            new = calculate_life_premium(hypothetical)
-        else:
-            orig_schema = schema.copy()
-            orig_schema["claim_free_years"] = orig_schema.get("claim_free_years") or 0
-            hyp_schema = hypothetical.copy()
-            hyp_schema["claim_free_years"] = hyp_schema.get("claim_free_years") or 0
-            original = calculate_premium(orig_schema)
-            new = calculate_premium(hyp_schema)
-
-        orig_total = original["final_premium"]
-        new_total = new["final_premium"]
+        orig_total = price(schema)
+        new_total = price(hypothetical)
         difference = round(new_total - orig_total, 2)
         direction = "more" if difference > 0 else "less"
         abs_diff = abs(difference)
@@ -601,8 +485,9 @@ Tell them the new premium and the difference clearly.
 Mention they can say "update my {detected_field.replace('_', ' ')}" if they want to apply this change."""
 
         full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [{"role": "user", "content": whatif_prompt}]
-        print("AI: ", end="", flush=True)
-        return stream_response(full_messages)
+        return respond(full_messages) or (
+            f"If your {detected_field.replace('_', ' ')} were {detected_value}, your premium would be "
+            f"OMR {new_total} instead of OMR {orig_total} (OMR {abs_diff} {direction}).")
 
     except Exception as e:
         print(f"[handle_whatif] Calculation error: {e}")
@@ -623,8 +508,6 @@ def chat(user_message, messages, schema, in_quote_mode):
         if answer:
             return answer, schema, False
         fallback = "I couldn't work out what to update. Try phrasing it like: \"change my health class to below average\"."
-        print("AI: ", end="", flush=True)
-        print(fallback)
         return fallback, schema, False
 
     # What-if question
@@ -633,8 +516,6 @@ def chat(user_message, messages, schema, in_quote_mode):
         if answer:
             return answer, schema, False
         fallback = "I couldn't understand the hypothetical. Try something like: \"what if I had 2 accidents?\"."
-        print("AI: ", end="", flush=True)
-        print(fallback)
         return fallback, schema, False
 
     # New quote
@@ -642,28 +523,8 @@ def chat(user_message, messages, schema, in_quote_mode):
         insurance_type = detect_insurance_type(user_message)
 
         if insurance_type == "unclear":
-            clarify = "Sure! Would you like a quote for motor insurance (car) or life insurance?"
-            print("AI: ", end="", flush=True)
-            print(clarify)
-            return clarify, schema, True
-
-        elif insurance_type == "life":
-            new_schema = empty_life_schema()
-            if schema.get("driver_age"):
-                new_schema["age"] = schema["driver_age"]
-            if schema.get("age"):
-                new_schema["age"] = schema["age"]
-            schema = new_schema
-            return handle_quote_flow(user_message, messages, schema)
-
-        else:
-            new_schema = empty_motor_schema()
-            if schema.get("age"):
-                new_schema["driver_age"] = schema["age"]
-            if schema.get("driver_age"):
-                new_schema["driver_age"] = schema["driver_age"]
-            schema = new_schema
-            return handle_quote_flow(user_message, messages, schema)
+            return CLARIFY_TYPE, {}, True
+        return handle_quote_flow(user_message, messages, start_quote(insurance_type, schema))
 
     # Policy question — RAG only, no general fallback bleed-through
     if intent == "policy":
@@ -676,87 +537,100 @@ Relevant policy excerpts:
 
 Answer accurately based on excerpts. If not relevant, answer normally."""
             full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages[:-1] + [{"role": "user", "content": enriched}]
-            print("AI: ", end="", flush=True)
-            return stream_response(full_messages), schema, False
+            return respond(full_messages), schema, False
 
     # General fallback (also catches policy with no RAG context)
     full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
-    print("AI: ", end="", flush=True)
-    return stream_response(full_messages), schema, False
+    return respond(full_messages), schema, False
 
-# ── Entry Point ───────────────────────────────────────────────────────────────
+# ── Session handling (shared by the CLI and the API) ──────────────────────────
 
-messages = []
-schema = {}
-in_quote_mode = False
+CLARIFY_TYPE = "Sure! Which insurance would you like a quote for: motor, life, home, health, or travel?"
 
-print("=== Insurance Assistant ===")
-print("I can help with motor or life insurance quotes, and answer policy questions!")
-print("Type 'new quote' to start fresh, or 'quit' to exit\n")
+# Typing just the insurance name (English or Arabic) jumps straight into a quote
+SHORTCUTS = {
+    "motor": "motor", "motor insurance": "motor", "car": "car", "car insurance": "motor",
+    "life": "life", "life insurance": "life", "home": "home", "home insurance": "home",
+    "health": "health", "health insurance": "health", "medical insurance": "health",
+    "travel": "travel", "travel insurance": "travel",
+    "تأمين سيارة": "motor", "تأمين السيارة": "motor", "سيارة": "motor", "تأمين المركبات": "motor",
+    "تأمين على الحياة": "life", "تأمين الحياة": "life", "حياة": "life",
+    "تأمين المنزل": "home", "تأمين منزل": "home", "منزل": "home",
+    "تأمين صحي": "health", "التأمين الصحي": "health", "صحي": "health",
+    "تأمين سفر": "travel", "تأمين السفر": "travel", "سفر": "travel",
+}
+SHORTCUTS["car"] = "motor"
+RESET_WORDS = {"new quote", "start over", "reset", "start again", "عرض جديد", "ابدأ من جديد"}
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 
-while True:
-    user_input = input("You: ")
 
-    if user_input.lower() == "quit":
-        print("Goodbye!")
-        break
+def start_quote(insurance_type, old_schema):
+    """Fresh schema for a new quote, carrying the person's age across products."""
+    schema = empty_schema(insurance_type)
+    age = old_schema.get("age") or old_schema.get("driver_age")
+    if age:
+        for f in ("age", "driver_age"):
+            if f in schema:
+                schema[f] = age
+    return schema
 
-    if user_input.lower() in ["new quote", "start over", "reset", "start again"]:
-        schema = {}
-        in_quote_mode = False
-        messages = []
-        print("AI: Sure! Let's start fresh. Would you like a motor insurance quote or a life insurance quote?\n")
-        continue
 
-    # ── Motor shortcut — user first, assistant second ─────────────────────────
-    if user_input.lower() in ["motor", "motor insurance", "car", "car insurance"]:
-        if not schema or schema.get("type") != "motor":
-            old_schema = schema
-            schema = empty_motor_schema()
-            if old_schema.get("age"):
-                schema["driver_age"] = old_schema["age"]
-            if old_schema.get("driver_age"):
-                schema["driver_age"] = old_schema["driver_age"]
-        in_quote_mode = True
-        add_user_message(messages, user_input)
-        next_q = get_next_question(schema, messages)
-        print(f"AI: Great! {next_q}\n")
-        add_assistant_message(messages, next_q)
-        continue
+def new_session():
+    return {"messages": [], "schema": {}, "in_quote_mode": False, "lang": "en"}
 
-    # ── Life shortcut — user first, assistant second ──────────────────────────
-    if user_input.lower() in ["life", "life insurance"]:
-        if not schema or schema.get("type") != "life":
-            old_schema = schema
-            new_schema = empty_life_schema()
-            if old_schema.get("driver_age"):
-                new_schema["age"] = old_schema["driver_age"]
-            if old_schema.get("age"):
-                new_schema["age"] = old_schema["age"]
-            schema = new_schema
-        in_quote_mode = True
-        add_user_message(messages, user_input)
-        next_q = get_next_question(schema, messages)
-        print(f"AI: Great! {next_q}\n")
-        add_assistant_message(messages, next_q)
-        continue
 
-    add_user_message(messages, user_input)
+def handle_turn(state, user_input):
+    """One user message in, one assistant reply out. Mutates state."""
+    user_input = user_input.strip().translate(ARABIC_DIGITS)
+    state["lang"] = "ar" if re.search("[؀-ۿ]", user_input) else "en"
+    LANG.set(state["lang"])
+    key = user_input.lower().rstrip("!.؟?")
 
+    if key in RESET_WORDS:
+        state.update(new_session(), lang=state["lang"])
+        if state["lang"] == "ar":
+            return "حسناً، لنبدأ من جديد. أي تأمين تريد عرض سعر له: سيارة، حياة، منزل، صحي، أم سفر؟"
+        return "Sure! Let's start fresh. " + CLARIFY_TYPE.replace("Sure! ", "")
+
+    messages = state["messages"]
+    if key in SHORTCUTS:
+        if state["schema"].get("type") != SHORTCUTS[key]:
+            state["schema"] = start_quote(SHORTCUTS[key], state["schema"])
+        state["in_quote_mode"] = True
+        messages.append({"role": "user", "content": user_input})
+        answer = get_next_question(state["schema"], messages)
+        messages.append({"role": "assistant", "content": answer})
+        return answer
+
+    messages.append({"role": "user", "content": user_input})
     try:
-        result = chat(user_input, messages, schema, in_quote_mode)
-        answer, schema, in_quote_mode = result
-
-        if answer:
-            add_assistant_message(messages, answer)
-            print()
-        else:
-            print("Something went wrong, please try again.")
-            messages.pop()
-
-    except Exception as e:
+        answer, state["schema"], state["in_quote_mode"] = chat(
+            user_input, messages, state["schema"], state["in_quote_mode"])
+    except Exception:
         import traceback
         traceback.print_exc()
-        print(f"\nError: {str(e)}\n")
-        if messages:
-            messages.pop()
+        answer = None
+    if not answer:
+        messages.pop()
+        if state["lang"] == "ar":
+            return "عذراً، حدث خطأ. يرجى المحاولة مرة أخرى."
+        return "Sorry, something went wrong on my side. Please try again."
+    messages.append({"role": "assistant", "content": answer})
+    del messages[:-40]  # ponytail: keep the last 40 turns; older context isn't needed for quoting
+    return answer
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    state = new_session()
+    print("=== Insurance Assistant ===")
+    print("Quotes for motor, life, home, health and travel insurance, plus policy questions.")
+    print("English or Arabic. Type 'new quote' to start fresh, or 'quit' to exit\n")
+    while True:
+        user_input = input("You: ")
+        if user_input.strip().lower() == "quit":
+            print("Goodbye!")
+            break
+        if user_input.strip():
+            print(f"AI: {handle_turn(state, user_input)}\n")

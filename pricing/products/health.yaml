@@ -1,0 +1,61 @@
+name: Health Insurance
+
+fields:
+  plan:
+    type: choice
+    options: [basic, standard, premium]
+    label: plan level (basic, standard, or premium)
+    question: Which plan level would you like - basic, standard, or premium?
+  age:
+    type: int
+    min: 0
+    max: 75
+    label: age of the main member
+    question: How old is the main person to be covered?
+  members:
+    type: int
+    min: 1
+    max: 10
+    label: number of people to cover
+    question: How many people should the policy cover, including yourself?
+  smoker:
+    type: bool
+    label: smoking status
+    question: Does the main member smoke?
+  pre_existing_conditions:
+    type: bool
+    label: whether there are pre-existing medical conditions
+    question: Does anyone have a pre-existing condition, like diabetes or high blood pressure?
+
+# ── Pricing ──────────────────────────────────────────────────────────────────
+base:
+  flat: 180                   # OMR per member per year, standard plan
+
+factors:
+  plan:
+    basic: 0.65               # in-network, Oman only
+    standard: 1.00            # GCC cover, outpatient included
+    premium: 1.90             # worldwide excl. USA, dental + optical
+  age:
+    - {max: 17, factor: 0.60}
+    - {max: 30, factor: 0.85}
+    - {max: 40, factor: 1.00}
+    - {max: 50, factor: 1.35}
+    - {max: 60, factor: 1.90}
+    - {max: 75, factor: 2.80}
+  smoker:
+    true: 1.30
+    false: 1.00
+  pre_existing_conditions:
+    true: 1.40
+    false: 1.00
+
+multiply_by: [members]
+
+addons:
+  maternity: 120
+  dental: 45
+  optical: 30
+
+vat: 0.05
+minimum_premium: 100

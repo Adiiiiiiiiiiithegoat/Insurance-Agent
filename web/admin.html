@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insurance Agent: admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; color: #1b1b1b; background: #f5f7f6; }
+  header { background: #0f5c4d; color: #fff; padding: 14px 24px; display: flex; gap: 24px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0; }
+  nav button { background: none; border: 0; color: #cfe5df; font-size: 15px; padding: 6px 2px; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button[aria-selected="true"] { color: #fff; border-bottom-color: #f2b705; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+  section[hidden] { display: none; }
+  .card { background: #fff; border: 1px solid #dde3e1; border-radius: 10px; padding: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  select, button.primary { font-size: 14px; padding: 7px 12px; border-radius: 7px; }
+  select { border: 1px solid #c5cecb; }
+  button.primary { background: #0f5c4d; color: #fff; border: 0; cursor: pointer; }
+  button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #f2b705; outline-offset: 2px; }
+  textarea { width: 100%; height: 62vh; font: 13px/1.5 ui-monospace, Consolas, monospace; border: 1px solid #c5cecb; border-radius: 8px; padding: 12px; tab-size: 2; }
+  #status { font-size: 14px; }
+  .ok { color: #0f5c4d; } .err { color: #b3261e; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat .label { font-size: 13px; color: #5c6662; }
+  .stat .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e6ebe9; vertical-align: top; }
+  th { background: #eef2f1; position: sticky; top: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.inputs { color: #4a5450; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .empty { color: #5c6662; padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Insurance Agent admin</h1>
+  <nav role="tablist">
+    <button role="tab" aria-selected="true" data-tab="rules">Pricing rules</button>
+    <button role="tab" aria-selected="false" data-tab="history">Quote history</button>
+  </nav>
+</header>
+<main>
+  <section id="rules">
+    <div class="row">
+      <label for="product">Product</label>
+      <select id="product"></select>
+      <button class="primary" id="save">Save rules</button>
+      <span id="status" role="status"></span>
+    </div>
+    <textarea id="editor" spellcheck="false" aria-label="Pricing rules (YAML)"></textarea>
+    <p style="font-size:13px;color:#5c6662">Rules are YAML. Saving prices a sample customer first; if that fails, nothing is changed. Changes apply to the next quote immediately.</p>
+  </section>
+
+  <section id="history" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="row">
+      <label for="filter">Type</label>
+      <select id="filter"><option value="">All</option></select>
+    </div>
+    <div class="card" style="padding:0;max-height:65vh;overflow:auto">
+      <table><thead><tr><th>Time (UTC)</th><th>Type</th><th style="text-align:right">Premium (OMR)</th><th>Inputs</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let rules = {}, history = [];
+
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll("section").forEach((s) => s.hidden = s.id !== b.dataset.tab);
+  if (b.dataset.tab === "history") loadHistory();
+});
+
+async function loadRules() {
+  rules = await (await fetch("/admin/api/rules")).json();
+  $("product").replaceChildren(...Object.keys(rules).map((n) => new Option(n[0].toUpperCase() + n.slice(1), n)));
+  $("editor").value = rules[$("product").value];
+}
+$("product").onchange = () => { $("editor").value = rules[$("product").value]; $("status").textContent = ""; };
+
+$("save").onclick = async () => {
+  const name = $("product").value, text = $("editor").value;
+  $("status").className = ""; $("status").textContent = "Saving…";
+  const r = await fetch("/admin/api/rules/" + name, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  const data = await r.json();
+  if (r.ok) {
+    rules[name] = text;
+    $("status").className = "ok";
+    $("status").textContent = `Saved. Sample quote now OMR ${data.sample_premium}.`;
+  } else {
+    $("status").className = "err";
+    $("status").textContent = data.detail || "Save failed";
+  }
+};
+
+function money(n) { return n == null ? "" : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+async function loadHistory() {
+  history = await (await fetch("/admin/api/history")).json();
+  const types = [...new Set(history.map((h) => h.type))].sort();
+  const current = $("filter").value;
+  $("filter").replaceChildren(new Option("All", ""), ...types.map((t) => new Option(t, t)));
+  $("filter").value = types.includes(current) ? current : "";
+  render();
+}
+$("filter").onchange = render;
+
+function stat(label, value) {
+  const d = document.createElement("div");
+  d.className = "card stat";
+  d.innerHTML = '<div class="label"></div><div class="value"></div>';
+  d.children[0].textContent = label; d.children[1].textContent = value;
+  return d;
+}
+
+function render() {
+  const rows = history.filter((h) => !$("filter").value || h.type === $("filter").value);
+  const today = new Date().toISOString().slice(0, 10);
+  const avg = rows.length ? rows.reduce((s, h) => s + h.premium, 0) / rows.length : 0;
+  const byType = {};
+  history.forEach((h) => byType[h.type] = (byType[h.type] || 0) + 1);
+  const top = Object.entries(byType).sort((a, b) => b[1] - a[1])[0];
+  $("stats").replaceChildren(
+    stat("Quotes shown", rows.length),
+    stat("Today", rows.filter((h) => h.time.startsWith(today)).length),
+    stat("Average premium", "OMR " + money(avg)),
+    stat("Most quoted", top ? `${top[0]} (${top[1]})` : "–"));
+  if (!rows.length) {
+    $("rows").innerHTML = '<tr><td colspan="4" class="empty">No quotes yet. They appear here as customers get quoted.</td></tr>';
+    return;
+  }
+  $("rows").replaceChildren(...rows.map((h) => {
+    const tr = document.createElement("tr");
+    const cells = [h.time.replace("T", " ").slice(0, 16), h.type,
+      h.premium_max ? `${money(h.premium)} – ${money(h.premium_max)}` : money(h.premium),
+      Object.entries(h.inputs).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))
+        .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join("+") : v}`).join("  ")];
+    cells.forEach((c, i) => {
+      const td = document.createElement("td");
+      td.textContent = c;
+      if (i === 2) td.className = "num";
+      if (i === 3) td.className = "inputs";
+      tr.appendChild(td);
+    });
+    return tr;
+  }));
+}
+
+loadRules();
+</script>
+</body>
+</html>

@@ -5,7 +5,7 @@
 vectorstore/
 
 # Quote history
-quote_history.json
+quote_history.json*
 
 # Test files
 test.py

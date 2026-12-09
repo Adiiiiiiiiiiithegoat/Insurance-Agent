@@ -1,3 +1,5 @@
+from pricing import generic
+
 def empty_motor_schema():
     return {
         "type": "motor",
@@ -40,6 +42,8 @@ def is_ready_for_life_quote(schema):
     return has_required
 
 def is_ready_for_quote(schema):
+    if schema.get("type") in generic.products():
+        return not generic.missing(schema)
     if schema.get("type") == "life":
         return is_ready_for_life_quote(schema)
     return is_ready_for_motor_quote(schema)
@@ -81,6 +85,45 @@ def missing_life_fields(schema):
     return fields
 
 def missing_fields(schema):
+    if schema.get("type") in generic.products():
+        return generic.missing(schema)
     if schema.get("type") == "life":
         return missing_life_fields(schema)
     return missing_motor_fields(schema)
+
+
+def empty_schema(insurance_type):
+    if insurance_type == "life":
+        return empty_life_schema()
+    if insurance_type in generic.products():
+        return generic.empty_schema(insurance_type)
+    return empty_motor_schema()
+
+
+INT_FIELDS = {"car_value", "driver_age", "experience_years", "accidents_last_3_years", "claim_free_years",
+              "claim_free_years_min", "claim_free_years_max", "coverage_amount", "term_years", "age"}
+BOOL_FIELDS = {"smoker"}
+CHOICE_FIELDS = {"coverage_type", "policy_type", "gender", "health_class", "occupation_risk"}
+
+
+def coerce(schema):
+    """Fix value types the LLM gets wrong ("10,000" -> 10000, "yes" -> True, "Europe" -> "europe")."""
+    ints, bools, choices = set(INT_FIELDS), set(BOOL_FIELDS), set(CHOICE_FIELDS)
+    if schema.get("type") in generic.products():
+        for f, spec in generic.fields(schema["type"]).items():
+            {"int": ints, "bool": bools, "choice": choices}[spec["type"]].add(f)
+    for f, v in schema.items():
+        if v is None or isinstance(v, bool) and f in bools:
+            continue
+        if f in ints:
+            try:
+                schema[f] = int(float(str(v).replace(",", "")))
+            except ValueError:
+                schema[f] = None
+        elif f in bools:
+            schema[f] = str(v).strip().lower() in ("true", "yes", "y", "1")
+        elif f in choices and isinstance(v, str):
+            schema[f] = v.strip().lower().replace(" ", "_")
+    if not isinstance(schema.get("addons"), list):
+        schema["addons"] = []
+    return schema
