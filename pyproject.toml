@@ -1,4 +1,19 @@
-# Vercel: the FastAPI app is `app` in server.py (main.py is the terminal chat, not the web app).
-# Dependencies are in requirements.txt.
+[project]
+name = "insurance-agent"
+version = "1.0.0"
+requires-python = ">=3.12"
+# Runtime dependencies (what Vercel installs). Local extras: requirements-dev.txt
+dependencies = [
+    "fastapi",
+    "requests",
+    "python-dotenv",
+    "PyYAML",
+    "psycopg[binary]",
+]
+
+# Vercel: the FastAPI app is `app` in server.py (main.py is the terminal chat, not the web app)
 [tool.vercel]
 entrypoint = "server:app"
+
+[tool.uv]
+package = false  # an app, not an installable package

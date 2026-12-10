@@ -1,5 +1,11 @@
-# Local only: run the server, rebuild rag/chunks.json after changing PDFs
--r requirements.txt
+# Local setup: pip install -r requirements-dev.txt
+# Runtime deps (same as pyproject.toml):
+fastapi
+requests
+python-dotenv
+PyYAML
+psycopg[binary]
+# Local only: run the server, rebuild rag/chunks.json after changing PDFs, tests
 uvicorn
 pypdf
 httpx

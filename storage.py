@@ -65,7 +65,7 @@ def quotes(limit=500):
 # ── Pricing rules: an admin edit overrides the YAML file shipped with the code ─
 
 _rules_cache = {}  # name -> (text, fetched_at)
-RULES_TTL = 30  # seconds; other serverless instances pick up an admin edit within this
+RULES_TTL = 60  # seconds; other instances pick up an admin edit within this (fewer DB wake-ups)
 
 
 def rules_text(name, path):

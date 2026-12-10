@@ -31,7 +31,7 @@
 - [x] Self-check passes: pricing + full conversations offline (test_agent.py)
 - [x] Server checks: admin auth, rule save + rollback, history, chat API
 - [x] Live LLM smoke test on Groq: all five products, what-if, update, policy Q&A, Arabic
-- [ ] Look over the widget and admin page in a browser
+- [ ] Look over the site and admin page in a browser (live URL)
 
 ## Second pass (live test on Groq, Dec 10)
 - [x] Switch to Qwen 3.8 27B: Groq retired the Llama models
@@ -42,13 +42,13 @@
 - [x] Shorter customer answers (free tier is 1,000 output tokens/min)
 
 ## Vercel deploy
-- [ ] Full-page chat website (public/, served by Vercel's CDN)
-- [ ] Stateless sessions: signed state round-trips through the browser
-- [ ] Quote history + rule edits in Postgres (files when run locally)
-- [ ] Lightweight policy search (BM25 over pre-extracted text; drop torch/Chroma)
-- [ ] pyproject.toml + vercel.json for the FastAPI entrypoint
-- [ ] Provision Neon Postgres, set env vars, deploy
-- [ ] Live check on the deployed URL
+- [x] Full-page chat website (public/, served by Vercel's CDN)
+- [x] Stateless sessions: signed state round-trips through the browser
+- [x] Quote history + rule edits in Postgres (files when run locally)
+- [x] Lightweight policy search (BM25 over pre-extracted text; drop torch/Chroma)
+- [x] pyproject.toml + vercel.json for the FastAPI entrypoint
+- [x] Provision Neon Postgres, set env vars, deploy
+- [x] Live check on the deployed URL
 
 ## Before going public
 - [x] Rate-limit /api/chat
