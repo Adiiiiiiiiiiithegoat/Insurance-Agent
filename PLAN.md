@@ -68,6 +68,11 @@
 - [x] Updates with impossible values are refused; quote unchanged
 - [x] "change my ..." / "what if ..." detected without a model call
 
+## Visual identity (Dec 10)
+- [x] Sand, navy and gold palette; deep-ink dark mode
+- [x] Fraunces + Manrope type, IBM Plex Sans Arabic
+- [x] Omani star pattern; navy quote ticket; rewritten copy (EN + AR)
+
 ## Before going public
 - [x] Rate-limit /api/chat
 - [x] Review home, health and travel prices against Oman market (health raised)
