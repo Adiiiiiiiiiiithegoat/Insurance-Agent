@@ -58,7 +58,7 @@
 - [x] Dark mode, refined palette and type, mobile polish
 - [x] Arabic quote cards: labels and values translated
 - [x] Fix: digit-only answers flipped an Arabic chat to English
-- [ ] README with screenshot + live link; GitHub About section
+- [x] README with screenshot + live link; GitHub About section
 
 ## Answer checks (Dec 10)
 - [x] Check each answer as it arrives; ask again with the reason
