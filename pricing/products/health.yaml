@@ -29,13 +29,14 @@ fields:
 
 # ── Pricing ──────────────────────────────────────────────────────────────────
 base:
-  flat: 180                   # OMR per member per year, standard plan
+  flat: 300                   # OMR per member per year, standard plan, age 31-40
+                              # (Oman market, 2026: standard individual plans ~OMR 300-600)
 
 factors:
   plan:
-    basic: 0.65               # in-network, Oman only
+    basic: 0.45               # in-network, Oman only (~OMR 100-250 in the market)
     standard: 1.00            # GCC cover, outpatient included
-    premium: 1.90             # worldwide excl. USA, dental + optical
+    premium: 2.50             # worldwide excl. USA, dental + optical (~OMR 700-1,500)
   age:
     - {max: 17, factor: 0.60}
     - {max: 30, factor: 0.85}

@@ -38,10 +38,10 @@ home = {**generic.empty_schema("home"), "property_type": "villa", "building_valu
         "contents_value": 20000, "security_alarm": True, "claims_last_3_years": 0}
 assert price(home) == 198.45
 
-# Health: 180 standard, age 35, 1 member, +5% VAT; bool "no" coerced to False
+# Health: 300 standard, age 35, 1 member, +5% VAT; bool "no" coerced to False
 health = coerce({**generic.empty_schema("health"), "plan": "standard", "age": 35, "members": 1,
                  "smoker": "no", "pre_existing_conditions": False})
-assert health["smoker"] is False and price(health) == 189.0
+assert health["smoker"] is False and price(health) == 315.0
 
 # Every product's sample input prices without error (what the admin panel checks before saving)
 for p in generic.products():
@@ -78,9 +78,9 @@ assert not state["in_quote_mode"]
 state, replies = run("car", "10000", "comprehensive", "30", "8 years", "no accidents", "5")
 assert "TOTAL PREMIUM:          OMR 210.0" in replies[-1], replies[-1]  # 250 -20% NCD +5% VAT
 
-# Arabic: Arabic choice words and digits; reply text in Arabic (2 members x 180 +5% VAT)
+# Arabic: Arabic choice words and digits; reply text in Arabic (2 members x 300 +5% VAT)
 state, replies = run("تأمين صحي", "قياسي", "٣٥", "2", "لا", "لا")
-assert state["lang"] == "ar" and "إليك عرض السعر" in replies[-1] and "OMR 378.0" in replies[-1], replies[-1]
+assert state["lang"] == "ar" and "إليك عرض السعر" in replies[-1] and "OMR 630.0" in replies[-1], replies[-1]
 
 # Nonsense answer: same question again, nothing skipped
 state, replies = run("travel", "banana")

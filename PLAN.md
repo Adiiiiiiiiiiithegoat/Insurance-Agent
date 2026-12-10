@@ -62,6 +62,6 @@
 
 ## Before going public
 - [x] Rate-limit /api/chat
-- [ ] Review home, health and travel prices (placeholders)
-- [ ] Home, health and travel policy PDFs for Q&A
+- [x] Review home, health and travel prices against Oman market (health raised)
+- [x] Home, health and travel guides for Q&A (data/guides, indexed)
 - [ ] Groq paid tier for real traffic
