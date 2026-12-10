@@ -31,7 +31,7 @@
 - [x] Self-check passes: pricing + full conversations offline (test_agent.py)
 - [x] Server checks: admin auth, rule save + rollback, history, chat API
 - [x] Live LLM smoke test on Groq: all five products, what-if, update, policy Q&A, Arabic
-- [ ] Look over the site and admin page in a browser (live URL)
+- [x] Look over the site in a browser (headless Edge screenshots)
 
 ## Second pass (live test on Groq, Dec 10)
 - [x] Switch to Qwen 3.8 27B: Groq retired the Llama models
@@ -49,6 +49,16 @@
 - [x] pyproject.toml + vercel.json for the FastAPI entrypoint
 - [x] Provision Neon Postgres, set env vars, deploy
 - [x] Live check on the deployed URL
+
+## Redesign (Dec 10)
+- [x] API returns quick-reply options, progress and a structured quote
+- [x] Welcome screen with product cards; EN/عربي toggle with full RTL
+- [x] Quote card: big total, aligned breakdown, details, what-if actions
+- [x] Tap-to-answer chips, progress bar, typing dots, new-quote button
+- [x] Dark mode, refined palette and type, mobile polish
+- [x] Arabic quote cards: labels and values translated
+- [x] Fix: digit-only answers flipped an Arabic chat to English
+- [ ] README with screenshot + live link; GitHub About section
 
 ## Before going public
 - [x] Rate-limit /api/chat

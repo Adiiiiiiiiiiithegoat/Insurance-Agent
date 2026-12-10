@@ -3,33 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Insurance Agent: embed the chat on your site</title>
+<title>Insurance Assistant: add the chat to your website</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230a6a59'/%3E%3Cpath d='M12 4.5l5.5 2.3v3.9c0 3.5-2.3 6.4-5.5 7.8-3.2-1.4-5.5-4.3-5.5-7.8V6.8z' fill='none' stroke='white' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 48px auto;
-    padding: 0 20px; color: #1b1b1b; line-height: 1.6; }
-  h1 { color: #0f5c4d; margin-bottom: 4px; }
-  code, pre { background: #f1f4f3; border-radius: 6px; }
-  code { padding: 1px 5px; }
-  pre { padding: 12px 14px; overflow-x: auto; }
-  .muted { color: #5c6662; }
+  :root { --ink:#0e1b17; --muted:#5b6b66; --line:#e1e8e5; --brand:#0a6a59; --soft:#e6f3ef; --code:#0f1a17; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6eeeb; --muted:#95a6a0; --line:#24322d; --brand:#2bb596; --soft:#143029; --code:#0a100e; } body { background:#0b1210; } }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.65 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif; color: var(--ink);
+    max-width: 760px; margin: 0 auto; padding: 56px 24px 120px; -webkit-font-smoothing: antialiased; }
+  .eyebrow { display:inline-block; font-size:13px; font-weight:600; color:var(--brand); background:var(--soft); padding:3px 11px; border-radius:999px; }
+  h1 { font-size: clamp(30px, 5vw, 42px); line-height: 1.1; letter-spacing: -.025em; margin: 14px 0 12px; }
+  h2 { font-size: 20px; letter-spacing: -.01em; margin: 44px 0 12px; }
+  p.lead { color: var(--muted); font-size: 18px; margin: 0; }
+  a { color: var(--brand); }
+  ol { padding-left: 22px; } li { margin: 6px 0; }
+  pre { background: var(--code); color: #d7efe8; padding: 16px 18px; border-radius: 12px; overflow-x: auto; font: 14px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9em; background: var(--soft); padding: 1px 6px; border-radius: 6px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .tile { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .tile b { display: block; margin-bottom: 2px; } .tile span { color: var(--muted); font-size: 14.5px; }
+  .hint { color: var(--muted); font-size: 14.5px; }
 </style>
 </head>
 <body>
-<h1>Insurance Agent</h1>
-<p class="muted">Demo host page. The chat bubble in the bottom-right corner is the embeddable widget. The full-page chat is at <a href="/">/</a>.</p>
+<span class="eyebrow">Demo host page</span>
+<h1>Add the insurance assistant to any website</h1>
+<p class="lead">One script tag puts the chat bubble in the bottom-right corner, like on this page. Try it now, or open the <a href="/">full-page chat</a>.</p>
 
-<h2>Try it</h2>
-<ul>
-  <li>"I want a motor insurance quote"</li>
-  <li>"Is theft covered under comprehensive cover?"</li>
-  <li>"Travel insurance for 2 people, 10 days in Europe"</li>
-  <li>«أريد تأمين صحي لعائلتي»</li>
-  <li>After a quote: "what if I had 1 accident?" or "change my car value to 15000"</li>
-</ul>
+<h2>Things to try</h2>
+<div class="grid">
+  <div class="tile"><b>Get a quote</b><span>“Travel insurance for 2 people, 10 days in Europe”</span></div>
+  <div class="tile"><b>Ask about cover</b><span>“Is theft covered under comprehensive cover?”</span></div>
+  <div class="tile"><b>Compare</b><span>After a quote: “what if I had 1 accident?”</span></div>
+  <div class="tile" dir="rtl"><b>بالعربية</b><span>«أريد تأمين صحي لعائلتي»</span></div>
+</div>
 
-<h2>Embed on any website</h2>
+<h2>Embed it</h2>
+<ol>
+  <li>Paste this before <code>&lt;/body&gt;</code>:</li>
+</ol>
 <pre><code>&lt;script src="<span id="origin"></span>/widget.js" defer&gt;&lt;/script&gt;</code></pre>
-<p class="muted">Allow the site in <code>ALLOWED_ORIGINS</code> in <code>.env</code>. Pricing rules and quote history live at <a href="/admin">/admin</a>.</p>
+<ol start="2">
+  <li>Add your site to <code>ALLOWED_ORIGINS</code> on the server.</li>
+  <li>Want a full-page chat instead? Add <code>&lt;div id="insurance-agent"&gt;&lt;/div&gt;</code> where it should appear.</li>
+</ol>
+<p class="hint">The widget runs in a Shadow DOM, so it never clashes with your site's styles. Pricing rules and quote history live in the admin panel at <a href="/admin">/admin</a>.</p>
 
 <script>document.getElementById("origin").textContent = location.origin;</script>
 <script src="/widget.js" defer></script>

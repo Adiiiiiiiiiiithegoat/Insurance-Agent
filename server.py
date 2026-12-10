@@ -10,6 +10,7 @@ import secrets
 import time
 import zlib
 from collections import defaultdict, deque
+from typing import Literal
 
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -76,13 +77,15 @@ def rate_limit(request: Request):
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     state: str | None = Field(default=None, max_length=300_000)
+    lang: Literal["en", "ar"] | None = None  # sent with tapped options and the language toggle
 
 
 @app.post("/api/chat", dependencies=[Depends(rate_limit)])
 def chat(body: ChatIn):
     state = unpack(body.state)
-    reply = main.handle_turn(state, body.message)
-    return {"reply": reply, "lang": state["lang"], "state": pack(state)}
+    reply = main.handle_turn(state, body.message, body.lang)
+    return {"reply": reply, "lang": state["lang"], "state": pack(state),
+            "quote": main.LAST_QUOTE.get(), **main.ui_hints(state)}
 
 
 # ── Admin ────────────────────────────────────────────────────────────────────

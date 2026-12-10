@@ -105,3 +105,19 @@ assert "Security alarm: yes" in replies[-1], replies[-1]
 
 assert len(utils.logger.read_history()) == 4
 print("conversation checks passed")
+
+# Web chat extras: tap-to-answer options, progress, quote card, language kept on digit-only answers
+state = main.new_session()
+main.handle_turn(state, "تأمين سفر")
+main.handle_turn(state, "10")
+assert state["lang"] == "ar", "a digit-only answer flipped the chat to English"
+hints = main.ui_hints(state)
+assert [o["value"] for o in hints["options"]] == ["gcc", "asia", "europe", "worldwide"], hints
+assert hints["options"][2]["label"] == "أوروبا" and hints["progress"]["step"] == 2, hints
+for answer, lang in (("europe", "ar"), ("34", None), ("2", None)):
+    main.handle_turn(state, answer, lang)
+card = main.LAST_QUOTE.get()
+assert state["lang"] == "ar" and card["total"] == "OMR 24.57", (state["lang"], card)
+assert ["الوجهة: أوروبا", "×1.3"] in card["rows"] and ["عدد المسافرين", "2"] in card["details"], card
+assert main.ui_hints(state) == {"options": [], "progress": None}
+print("web chat checks passed")

@@ -183,6 +183,7 @@ def get_next_question(schema, messages, force_field=None):
             asked.clear()
             next_field = missing[0]
         asked.append(next_field)
+    schema.setdefault("_total", len(missing))  # for the progress bar
 
     schema["_current"] = next_field
     question = question_for(schema.get("type", "motor"), next_field)
@@ -288,3 +289,89 @@ Be clear and simple — no jargon. Do not ask a question at the end."""}],
     if result is None:
         return f"{term} is an insurance option. Please choose one to continue."
     return result
+
+
+# ── Tap-to-answer options for the web chat ────────────────────────────────────
+
+AR_LABELS = {"yes": "نعم", "no": "لا", "comprehensive": "شامل", "third_party": "ضد الغير",
+             "term": "لمدة محددة", "whole_life": "مدى الحياة", "universal_life": "حياة مرن", "male": "ذكر",
+             "female": "أنثى", "excellent": "ممتازة", "good": "جيدة", "average": "متوسطة",
+             "below_average": "أقل من المتوسط", "low_risk": "منخفضة الخطورة", "medium_risk": "متوسطة الخطورة",
+             "high_risk": "عالية الخطورة", "apartment": "شقة", "villa": "فيلا", "townhouse": "تاون هاوس",
+             "basic": "أساسي", "standard": "قياسي", "premium": "متميز", "gcc": "الخليج", "asia": "آسيا",
+             "europe": "أوروبا", "worldwide": "جميع أنحاء العالم", "motor": "سيارة", "life": "حياة",
+             "home": "منزل", "health": "صحي", "travel": "سفر", "none": "لا يوجد", "lifetime": "مدى الحياة",
+             "agency_repair": "إصلاح لدى الوكالة", "gcc_extension": "تمديد التغطية للخليج",
+             "roadside_assistance": "المساعدة على الطريق", "personal_accident": "الحوادث الشخصية",
+             "natural_perils": "الكوارث الطبيعية", "accidental_death_benefit": "منفعة الوفاة العرضية",
+             "critical_illness": "الأمراض الخطيرة", "disability_waiver": "الإعفاء عند العجز",
+             "child_term_rider": "تغطية الأطفال", "maternity": "الأمومة", "dental": "الأسنان", "optical": "البصريات",
+             "accidental_damage": "الأضرار العرضية", "personal_belongings_outside_home": "المقتنيات خارج المنزل",
+             "loss_of_rent": "فقدان الإيجار", "winter_sports": "الرياضات الشتوية",
+             "trip_cancellation": "إلغاء الرحلة", "gadget_cover": "تغطية الأجهزة"}
+# Quote card labels (lower case, as the card shows them before translation)
+AR_TERMS = {"base premium": "القسط الأساسي", "subtotal": "المجموع الفرعي", "vat": "ضريبة القيمة المضافة",
+            "after factors": "بعد المعاملات", "after policy type": "بعد نوع الوثيقة", "combined premium": "القسط المجمّع",
+            "age loading": "تحميل العمر", "experience loading": "تحميل الخبرة", "accident loading": "تحميل الحوادث",
+            "no claims discount": "خصم عدم المطالبة", "add-on": "إضافة", "rider": "منفعة إضافية",
+            "coverage amount": "مبلغ التغطية", "policy type": "نوع الوثيقة", "term length": "مدة الوثيقة",
+            "age factor": "معامل العمر", "gender factor": "معامل الجنس", "smoker factor": "معامل التدخين",
+            "health factor": "معامل الصحة", "occupation factor": "معامل المهنة", "destination": "الوجهة",
+            "travellers": "عدد المسافرين", "trip days": "أيام الرحلة", "traveller age": "عمر أكبر مسافر",
+            "property type": "نوع العقار", "security alarm": "إنذار أمني", "claims last 3 years": "المطالبات في 3 سنوات",
+            "building value": "قيمة المبنى", "contents value": "قيمة المحتويات", "plan": "الخطة", "age": "العمر",
+            "members": "عدد الأفراد", "smoker": "مدخن", "pre existing conditions": "أمراض سابقة",
+            "car value": "قيمة السيارة", "coverage": "التغطية", "driver age": "عمر السائق", "experience": "الخبرة",
+            "accidents": "الحوادث", "claim-free years": "سنوات بلا مطالبات", "add-ons": "الإضافات",
+            "policy": "الوثيقة", "gender": "الجنس", "health": "الصحة", "occupation": "المهنة", "riders": "المنافع الإضافية"}
+
+
+def ar_value(text):
+    """'third party' -> 'ضد الغير'; lists translate item by item; numbers and amounts stay as they are."""
+    return ", ".join(AR_LABELS.get(x.strip().lower().replace(" ", "_"), x.strip()) for x in str(text).split(", "))
+
+
+def ar_label(label):
+    """'Age loading (25%)' -> 'تحميل العمر (25%)', 'Destination: europe' -> 'الوجهة: أوروبا'."""
+    import re
+    head, sep, rest = re.match(r"(.+?)(?:( \(|: )(.*))?$", label).groups()
+    head = AR_TERMS.get(head.lower(), head)
+    if sep == ": ":
+        return f"{head}: {ar_value(rest)}"
+    if sep:
+        return f"{head} ({ar_value(rest.rstrip(')'))})"
+    return head
+COUNT_OPTIONS = {"claim_free_years": ["0", "1", "2", "3", "4", "5"]}
+
+
+def option(value):
+    """{label, value}: the label is shown, the value is sent back as the answer."""
+    if LANG.get() == "ar":
+        label = AR_LABELS.get(value, value)
+    else:
+        label = {"gcc": "GCC", "third_party": "Third party"}.get(value, value.replace("_", " ").capitalize())
+    return {"label": label, "value": value}
+
+
+def options_for(schema):
+    """Quick replies for the question being asked, or [] for free-text questions (amounts, ages)."""
+    label, t = schema.get("_current"), schema.get("type")
+    if not label or label not in missing_fields(schema):
+        return []
+    if t in generic.products():
+        spec = generic.fields(t)[generic.field_for_label(t, label)]
+        kind, field = ("count" if spec.get("count") else spec["type"]), None
+        choices = spec.get("options")
+    elif label in BUILTIN_FIELDS:
+        field, kind, choices = BUILTIN_FIELDS[label]
+    else:
+        return []
+    if kind == "choice":
+        values = choices
+    elif kind == "bool":
+        values = ["yes", "no"]
+    elif kind == "count":
+        values = COUNT_OPTIONS.get(field, ["0", "1", "2", "3"])
+    else:
+        return []
+    return [option(v) for v in values]

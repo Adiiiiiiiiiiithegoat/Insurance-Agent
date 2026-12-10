@@ -1,3 +1,4 @@
+import contextvars
 import json
 import re
 from rag.retriever import search
@@ -5,7 +6,8 @@ from llm import ask as call_groq, ask_json, LANG
 from agent.schema import (empty_motor_schema, empty_life_schema, empty_schema, is_ready_for_quote,
                           missing_fields, coerce)
 from agent.collector import (extract_schema_from_conversation, get_next_question,
-                              detect_mid_question_intent, explain_insurance_term, quick_answer)
+                              detect_mid_question_intent, explain_insurance_term, quick_answer,
+                              option, options_for, ar_label, ar_value)
 from pricing.engine import calculate_premium, format_quote, calculate_premium_range, format_range_quote
 from pricing.life_engine import calculate_life_premium, format_life_quote
 from pricing import generic
@@ -119,7 +121,7 @@ def calculate_and_present(schema, messages):
             f"\n- {f.replace('_', ' ').capitalize()}: "
             f"{({True: 'yes', False: 'no'}[schema[f]] if isinstance(schema[f], bool) else schema[f])}"
             for f in generic.fields(schema["type"]))
-        profile_summary += f"\n- Add-ons: {', '.join(schema['addons']) or 'None'}"
+        profile_summary += f"\n- Add-ons: {', '.join(schema['addons']).replace('_', ' ') or 'None'}"
     elif schema.get("type") == "life":
         breakdown = calculate_life_premium(schema)
         log_quote(schema, breakdown["final_premium"])
@@ -127,11 +129,12 @@ def calculate_and_present(schema, messages):
         profile_summary = f"""
 - Coverage: OMR {schema['coverage_amount']:,}
 - Policy: {schema['policy_type']} {'(' + str(schema.get('term_years', '')) + ' years)' if schema.get('term_years') else '(lifetime)'}
-- Age: {schema['age']}, Gender: {schema['gender']}
-- Smoker: {'Yes' if schema['smoker'] else 'No'}
-- Health: {schema['health_class']}
-- Occupation: {schema['occupation_risk']}
-- Riders: {schema['riders'] if schema['riders'] else 'None'}"""
+- Age: {schema['age']}
+- Gender: {schema['gender']}
+- Smoker: {'yes' if schema['smoker'] else 'no'}
+- Health: {schema['health_class'].replace('_', ' ')}
+- Occupation: {schema['occupation_risk'].replace('_', ' ')}
+- Riders: {', '.join(schema['riders']).replace('_', ' ') or 'None'}"""
     else:
         is_range = schema.get("claim_free_years") is None and schema.get("claim_free_years_min") is not None
         if is_range:
@@ -143,14 +146,16 @@ def calculate_and_present(schema, messages):
             quote_text = format_quote(breakdown)
             log_quote(schema, breakdown["final_premium"])
         profile_summary = f"""
-- Car value: OMR {schema['car_value']}
-- Coverage: {schema['coverage_type']}
-- Driver age: {schema['driver_age']}, Experience: {schema['experience_years']} years
+- Car value: OMR {schema['car_value']:,}
+- Coverage: {schema['coverage_type'].replace('_', ' ')}
+- Driver age: {schema['driver_age']}
+- Experience: {schema['experience_years']} years
 - Accidents: {schema['accidents_last_3_years']}
 - Claim-free years: {schema.get('claim_free_years') or f"{schema.get('claim_free_years_min')}-{schema.get('claim_free_years_max')}"}
-- Add-ons: {schema['addons'] if schema['addons'] else 'None'}"""
+- Add-ons: {', '.join(schema['addons']).replace('_', ' ') or 'None'}"""
 
     # The quote is shown exactly as the pricing engine produced it: no model rewording of money figures.
+    LAST_QUOTE.set(quote_card(schema["type"], quote_text, profile_summary))
     if LANG.get() == "ar":
         return (f"إليك عرض السعر بناءً على بياناتك:{profile_summary}\n\n{quote_text}\n\n"
                 "يمكنك أن تسأل «ماذا لو غيّرت ...؟» لمعرفة أثر أي تغيير، أو تقول «غيّر ... إلى ...» لتحديث العرض، "
@@ -158,6 +163,32 @@ def calculate_and_present(schema, messages):
     return (f"Here's your quote, based on:{profile_summary}\n\n{quote_text}\n\n"
             "You can ask \"what if I change X?\" to see how a change affects the price, say \"change my X to Y\" "
             "to update the quote, or ask anything about the policy.")
+
+def quote_card(insurance_type, quote_text, profile):
+    """The same quote as data, for the web chat's quote card."""
+    card = {"type": insurance_type, "title": "", "total": None, "monthly": None, "rows": [], "details": []}
+    for line in quote_text.splitlines():
+        if line.startswith("==="):
+            card["title"] = line.strip("= ").title()
+        elif ":" in line:
+            label, value = (x.strip() for x in line.rsplit(":", 1))
+            if label.startswith(("TOTAL", "ESTIMATED")):
+                card["total"] = value
+            elif label.startswith("MONTHLY"):
+                card["monthly"] = value
+            else:
+                name, _, val = label.replace("_", " ").partition(" = ")  # generic factor lines: "destination = europe"
+                words = name.split()  # sentence case, keeping acronyms like VAT
+                name = " ".join(w if w.isupper() and len(w) > 1 else w.lower() for w in words)
+                name = name[:1].upper() + name[1:]
+                card["rows"].append([f"{name}: {val}" if val else name, value.replace("x", "×", 1) if value.startswith("x") else value])
+    card["details"] = [[x.strip() for x in line[2:].split(":", 1)] for line in profile.strip().splitlines()
+                       if line.startswith("- ") and ":" in line]
+    if LANG.get() == "ar":
+        card["rows"] = [[ar_label(label), value] for label, value in card["rows"]]
+        card["details"] = [[ar_label(label), ar_value(value)] for label, value in card["details"]]
+    return card
+
 
 # ── Quote Flow ────────────────────────────────────────────────────────────────
 
@@ -578,14 +609,40 @@ def start_quote(insurance_type, old_schema):
     return schema
 
 
+LAST_QUOTE = contextvars.ContextVar("last_quote", default=None)  # set when a turn produces a quote
+PRODUCTS = ["motor", "life", *generic.products()]
+
+
+def ui_hints(state):
+    """Quick replies and progress for the web chat, after a turn."""
+    schema = state["schema"]
+    if state["in_quote_mode"] and not schema.get("type"):
+        return {"options": [option(p) for p in PRODUCTS], "progress": None}
+    if state["in_quote_mode"] and schema.get("type"):
+        missing = missing_fields(schema)
+        total = max(schema.get("_total") or len(missing), len(missing), 1)
+        return {"options": options_for(schema),
+                "progress": {"type": schema["type"], "step": total - len(missing) + 1, "total": total}}
+    return {"options": [], "progress": None}
+
+
 def new_session():
     return {"messages": [], "schema": {}, "in_quote_mode": False, "lang": "en"}
 
 
-def handle_turn(state, user_input):
-    """One user message in, one assistant reply out. Mutates state."""
+def handle_turn(state, user_input, lang=None):
+    """One user message in, one assistant reply out. Mutates state.
+    lang: the UI language when the answer was a tapped option; otherwise read from the text."""
+    LAST_QUOTE.set(None)
     user_input = user_input.strip().translate(ARABIC_DIGITS)
-    state["lang"] = "ar" if re.search("[؀-ۿ]", user_input) else "en"
+    if lang in ("en", "ar"):
+        state["lang"] = lang
+    elif re.search("[؀-ۿ]", user_input):
+        state["lang"] = "ar"
+    elif re.search("[A-Za-z]", user_input):
+        state["lang"] = "en"
+    # digits only ("35"): keep the language of the conversation
+    state.setdefault("lang", "en")
     LANG.set(state["lang"])
     key = user_input.lower().rstrip("!.؟?")
 

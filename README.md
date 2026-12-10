@@ -1,19 +1,28 @@
 # Insurance Agent
 
-An AI insurance assistant for Oman that gives quotes for **motor, life, home, health and travel** insurance and answers policy questions from real policy documents. It works in **English and Arabic**. You can use it as a full-page chat website, as a chat bubble embedded on any site, or from the terminal. An admin panel handles price edits and quote history.
+**Try it live → [insurance-agent-lemon-kappa.vercel.app](https://insurance-agent-lemon-kappa.vercel.app)**
 
-**Live:** https://insurance-agent-lemon-kappa.vercel.app (admin at `/admin`)
+An AI insurance assistant for Oman that gives quotes for **motor, life, home, health and travel** insurance and answers policy questions from real policy documents. It works in **English and Arabic**. You can use it as a full-page chat website, as a chat bubble embedded on any site, or from the terminal. An admin panel handles price edits and quote history.
 
 Prices are never guessed by the AI. Every premium comes from a deterministic pricing engine driven by editable YAML rules, and the breakdown is shown exactly as calculated.
 
+![Welcome screen: pick motor, life, home, health or travel, or ask a policy question](docs/welcome.png)
+
+<table><tr>
+<td width="62%"><img src="docs/quote.png" alt="Motor quote card with the total, the price breakdown and what-if actions"></td>
+<td><img src="docs/arabic-mobile.png" alt="Travel quote in Arabic on a phone, right-to-left"></td>
+</tr></table>
+
 ## What it does
 
-- **Conversational quoting.** It asks one question at a time. Plain answers ("10000", "villa", "yes", "لا", "٣٥") are read by rules; free text ("I'm 30 with 8 years driving") goes to the model.
+- **Conversational quoting.** It asks one question at a time, with tap-to-answer options and a progress bar. Plain answers ("10000", "villa", "yes", "لا", "٣٥") are read by rules; free text ("I'm 30 with 8 years driving") goes to the model.
+- **Quote card.** The total up front, then how it was priced line by line, your details, and one-tap what-if and new-quote actions.
 - **Policy Q&A (RAG).** It keyword-searches (BM25) the text of the PDFs in `data/pdfs/` and answers from the excerpts it finds. Arabic questions are translated to English for the search.
 - **What-if.** "What if I had 1 accident?" gives the new premium and the difference.
 - **Updates.** "Change my car value to 15000" re-quotes.
 - **Range quotes.** If you're unsure of your claim-free years, it gives a price range.
-- **Arabic.** Write in Arabic and the replies come in Arabic. Arabic digits and common Gulf answers are understood.
+- **Arabic.** Switch with one tap, or just write in Arabic. The whole interface flips right-to-left, quote cards included. Arabic digits and common Gulf answers are understood.
+- **Works everywhere.** Light and dark mode follow the device, it works on phones, and it respects reduced motion.
 - **Quote history.** Every quote is logged (Postgres when deployed, `quote_history.jsonl` locally) and shown in the admin dashboard.
 
 ## Run it
