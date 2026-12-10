@@ -238,7 +238,7 @@ YES = {"yes", "y", "yeah", "yep", "sure", "true", "i do", "i smoke", "نعم", "
 NO = {"no", "n", "nope", "nah", "false", "i don't", "i dont", "never", "لا", "كلا", "ابدا", "أبدا"}
 ZERO = {"none", "no", "zero", "nil", "nope", "never", "no accidents", "no claims", "لا", "لا يوجد", "ولا شي",
         "صفر", "ما في", "مافي"}
-NUMBER = r"\s*(\d[\d,]*(?:\.\d+)?)\s*(?:years?|yrs?|omr|rial|rials|ر\.?ع\.?|ريال|سنة|سنوات|عام|أعوام|days?|يوم|أيام|people|persons?|أشخاص)?\s*"
+NUMBER = r"\s*(-?\d[\d,]*(?:\.\d+)?)\s*(?:years?|yrs?|omr|rial|rials|ر\.?ع\.?|ريال|سنة|سنوات|عام|أعوام|days?|يوم|أيام|people|persons?|أشخاص)?\s*"
 
 
 def quick_answer(schema, label, message):
@@ -264,7 +264,7 @@ def quick_answer(schema, label, message):
         if m:
             return {field: int(float(m.group(1).replace(",", "")))}
         # One number in a short sentence ("I'm 30", "عمري 35 سنة"), but not "10k" or a year like 2015
-        nums = re.findall(r"\d[\d,]*(?:\.\d+)?", msg)
+        nums = re.findall(r"-?\d[\d,]*(?:\.\d+)?", msg)
         if len(nums) == 1 and len(msg) <= 40 and not re.search(r"\d\s*(k|m|thousand|million|ألف|الف|مليون)\b", msg):
             n = int(float(nums[0].replace(",", "")))
             if not (1950 <= n <= 2035 and "OMR" not in label):
@@ -273,6 +273,9 @@ def quick_answer(schema, label, message):
     if kind == "bool":
         return {field: True} if msg in YES else {field: False} if msg in NO else None
     value = CHOICE_ALIASES.get(msg, msg.replace(" ", "_").replace("-", "_"))
+    if value not in (options or []) and len(value) >= 2:  # a unique start of an option: "co" -> comprehensive
+        hits = [o for o in options or [] if o.startswith(value)]
+        value = hits[0] if len(hits) == 1 else value
     return {field: value} if value in (options or []) else None
 
 
@@ -375,3 +378,59 @@ def options_for(schema):
     else:
         return []
     return [option(v) for v in values]
+
+
+# ── Answer checks: reject impossible values as they arrive, not at the end ────
+
+# Allowed range per numeric motor/life field (home, health and travel take theirs from their YAML)
+LIMITS = {"motor": {"car_value": (500, 500_000), "driver_age": (18, 100), "experience_years": (0, 82),
+                    "accidents_last_3_years": (0, 20), "claim_free_years": (0, 60),
+                    "claim_free_years_min": (0, 60), "claim_free_years_max": (0, 60)},
+          "life": {"coverage_amount": (1_000, 5_000_000), "term_years": (5, 40), "age": (18, 75)}}
+LABEL_OF = {spec[0]: label for label, spec in BUILTIN_FIELDS.items()}
+LABEL_OF["claim_free_years_min"] = LABEL_OF["claim_free_years_max"] = LABEL_OF["claim_free_years"]
+
+
+def answer_problem(schema, field):
+    """Why this value can't be used, in the customer's language, or None if it's fine."""
+    v, t = schema.get(field), schema.get("type")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    spec = generic.fields(t).get(field, {}) if t in generic.products() else {}
+    lo, hi = (spec.get("min"), spec.get("max")) if spec else LIMITS.get(t, {}).get(field, (None, None))
+    ar = LANG.get() == "ar"
+    if v < 0:
+        return "لا يمكن أن يكون الرقم سالباً." if ar else "That can't be a negative number."
+    if field == "driver_age" and v < 18:
+        return "يجب ألا يقل عمر السائق في عُمان عن 18 عاماً." if ar else "Drivers in Oman must be at least 18."
+    if field == "age" and t == "life" and v < 18:
+        return "يجب أن يكون عمرك 18 عاماً على الأقل لتأمين الحياة." if ar else "You need to be at least 18 for life insurance."
+    if lo is not None and v < lo:
+        return f"الحد الأدنى هو {lo:,}." if ar else f"That's below the minimum of {lo:,}."
+    if hi is not None and v > hi:
+        return f"الحد الأقصى هو {hi:,}." if ar else f"That's above the maximum of {hi:,}."
+    age, exp = schema.get("driver_age"), schema.get("experience_years")
+    if field == "experience_years" and age and v > age - 18:
+        return (f"سائق عمره {age} عاماً لا يمكن أن تزيد خبرته عن {age - 18} سنوات، لأن الرخصة تبدأ من 18." if ar else
+                f"A {age}-year-old can have at most {age - 18} years of driving experience (licences start at 18).")
+    if field.startswith("claim_free_years") and exp is not None and v > exp:
+        return (f"لا يمكن أن تزيد سنوات عدم المطالبة عن سنوات قيادتك ({exp})." if ar else
+                f"Claim-free years can't be more than your {exp} years of driving.")
+    return None
+
+
+def clear_bad_answers(schema):
+    """Clear every value that fails answer_problem. Returns (message, label to ask again) for the first, or None."""
+    first = None
+    for field in [f for f in schema if not f.startswith("_")]:
+        problem = answer_problem(schema, field)
+        if not problem:
+            continue
+        if field.startswith("claim_free_years"):
+            schema.update(claim_free_years=None, claim_free_years_min=None, claim_free_years_max=None)
+        else:
+            schema[field] = None
+        t = schema.get("type")
+        label = generic.fields(t)[field]["label"] if t in generic.products() else LABEL_OF.get(field)
+        first = first or (problem, label)
+    return first

@@ -121,3 +121,26 @@ assert state["lang"] == "ar" and card["total"] == "OMR 24.57", (state["lang"], c
 assert ["الوجهة: أوروبا", "×1.3"] in card["rows"] and ["عدد المسافرين", "2"] in card["details"], card
 assert main.ui_hints(state) == {"options": [], "progress": None}
 print("web chat checks passed")
+
+# Edge cases from a real session: impossible answers are rejected on the spot and asked again
+state, replies = run("motor", "10000", "co", "17")
+assert state["schema"]["coverage_type"] == "comprehensive", state["schema"]  # unique start of an option
+assert replies[-1] == "Drivers in Oman must be at least 18. How old is the driver?", replies[-1]
+assert state["schema"]["driver_age"] is None
+state, replies = run("motor", "10000", "co", "30", "-5")
+assert replies[-1].startswith("That can't be a negative number. How many years of driving"), replies[-1]
+state, replies = run("motor", "10000", "co", "20", "8")
+assert replies[-1].startswith("A 20-year-old can have at most 2 years"), replies[-1]
+state, replies = run("motor", "10000", "co", "30", "8", "-10000")
+assert replies[-1].startswith("That can't be a negative number. How many accidents"), replies[-1]
+state, replies = run("motor", "10000", "co", "30", "8", "0", "100000")
+assert replies[-1].startswith("That's above the maximum of 60."), replies[-1]
+state, replies = run("motor", "10000", "co", "30", "8", "0", "12")
+assert replies[-1].startswith("Claim-free years can't be more than your 8 years"), replies[-1]
+state, replies = run("motor", "10000", "co", "30", "8", "0", "5", "change my driver age to 15")
+assert replies[-1] == "Drivers in Oman must be at least 18. Your quote hasn't changed.", replies[-1]
+assert state["schema"]["driver_age"] == 30
+state, replies = run("تأمين سفر", "0")
+assert replies[-1].startswith("الحد الأدنى هو 1."), replies[-1]
+assert len(utils.logger.read_history()) == 4 + 1 + 1  # the travel and motor quotes above; rejected answers log nothing
+print("edge case checks passed")

@@ -202,8 +202,8 @@ def validate_motor_inputs(data):
         errors.append("Car value seems unusually high — please verify (max OMR 500,000)")
 
     age = data.get("driver_age", 0)
-    if age < 17:
-        errors.append("Driver must be at least 17 years old")
+    if age < 18:
+        errors.append("Driver must be at least 18 years old")
     if age > 100:
         errors.append("Please enter a valid age")
 
@@ -211,8 +211,8 @@ def validate_motor_inputs(data):
     if experience < 0:
         errors.append("Experience years cannot be negative")
     # Fixed: use `age is not None and age != 0` instead of truthy check on age
-    if age is not None and age != 0 and experience > age - 16:
-        errors.append(f"Experience years ({experience}) cannot exceed age minus 16")
+    if age is not None and age != 0 and experience > age - 18:
+        errors.append(f"Experience years ({experience}) cannot exceed age minus 18")
 
     accidents = data.get("accidents_last_3_years", 0)
     if accidents < 0:

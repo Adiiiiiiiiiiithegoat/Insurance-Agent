@@ -7,7 +7,7 @@ from agent.schema import (empty_motor_schema, empty_life_schema, empty_schema, i
                           missing_fields, coerce)
 from agent.collector import (extract_schema_from_conversation, get_next_question,
                               detect_mid_question_intent, explain_insurance_term, quick_answer,
-                              option, options_for, ar_label, ar_value)
+                              option, options_for, ar_label, ar_value, answer_problem, clear_bad_answers)
 from pricing.engine import calculate_premium, format_quote, calculate_premium_range, format_range_quote
 from pricing.life_engine import calculate_life_premium, format_life_quote
 from pricing import generic
@@ -47,6 +47,11 @@ Keep responses clear and concise: under 150 words, plain text, no headings. Answ
 # ── Intent Detection ──────────────────────────────────────────────────────────
 
 def detect_intent(user_message):
+    low = user_message.strip().lower()
+    if re.match(r"(what if|ماذا لو)\b", low):  # unambiguous phrasings skip the model call
+        return "whatif"
+    if re.match(r"((change|update|set) (my|the) |(غيّر|غير|عدّل|عدل) )", low):
+        return "update"
     result = call_groq([{
         "role": "user",
         "content": f"""Classify this message into exactly one category:
@@ -215,6 +220,11 @@ def handle_quote_flow(user_message, messages, schema):
     plain = quick_answer(schema, current_field, user_message) if missing else None
     schema.update(plain or extract_schema_from_conversation(messages, schema))
     coerce(schema)
+
+    bad = clear_bad_answers(schema)  # impossible values ("-5", a 17-year-old driver) are asked again right away
+    if bad:
+        problem, label = bad
+        return f"{problem} {get_next_question(schema, messages, force_field=label)}", schema, True
 
     understood_nothing = before == {k: v for k, v in schema.items() if not k.startswith("_")}
     if missing and schema.get("_asked_fields") and understood_nothing:  # ask the same thing again
@@ -389,9 +399,7 @@ def handle_update(user_message, messages, schema):
 
     # Step 2: If local parse got both field and value, apply directly
     if field and value is not None:
-        schema[field] = value
-        coerce(schema)
-        return calculate_and_present(schema, messages)
+        return apply_update(schema, field, value, messages)
 
     # Step 3: Fall back to LLM — but with a much tighter, safer prompt
     insurance_type = schema.get("type", "motor")
@@ -445,8 +453,20 @@ JSON only:"""
         ask = f"What would you like to change your {detected_field.replace('_', ' ')} to?"
         return ask
 
-    schema[detected_field] = detected_value
+    return apply_update(schema, detected_field, detected_value, messages)
+
+
+def apply_update(schema, field, value, messages):
+    """Change one answer and re-quote, unless the new value can't be used."""
+    old = dict(schema)
+    schema[field] = value
     coerce(schema)
+    problem = answer_problem(schema, field)
+    if problem:
+        schema.clear()
+        schema.update(old)
+        unchanged = " لم يتغير عرض السعر." if LANG.get() == "ar" else " Your quote hasn't changed."
+        return problem + unchanged
     return calculate_and_present(schema, messages)
 
 # ── What-If Handler ───────────────────────────────────────────────────────────

@@ -60,6 +60,14 @@
 - [x] Fix: digit-only answers flipped an Arabic chat to English
 - [ ] README with screenshot + live link; GitHub About section
 
+## Answer checks (Dec 10)
+- [x] Check each answer as it arrives; ask again with the reason
+- [x] Negative numbers read as negative ("-5" was read as 5)
+- [x] Drivers 18+, experience <= age - 18, claim-free years <= experience
+- [x] Unique start of an option counts ("co" -> comprehensive)
+- [x] Updates with impossible values are refused; quote unchanged
+- [x] "change my ..." / "what if ..." detected without a model call
+
 ## Before going public
 - [x] Rate-limit /api/chat
 - [x] Review home, health and travel prices against Oman market (health raised)
