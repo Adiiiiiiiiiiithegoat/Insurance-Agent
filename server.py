@@ -2,10 +2,12 @@
 Run: uvicorn server:app --port 8000   (then open http://localhost:8000)"""
 import os
 import secrets
+import time
 import uuid
+from collections import defaultdict, deque
 
 import yaml
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -26,6 +28,23 @@ app.add_middleware(CORSMiddleware, allow_origins=os.getenv("ALLOWED_ORIGINS", "*
 sessions = {}
 MAX_SESSIONS = 1000
 
+# Every message costs LLM tokens, so cap messages per visitor IP per minute.
+# ponytail: per-process and keyed on the direct client IP; behind a proxy, key on X-Forwarded-For instead
+RATE_LIMIT = int(os.getenv("CHAT_RATE_LIMIT", "15"))
+_hits = defaultdict(deque)
+
+
+def rate_limit(request: Request):
+    now = time.monotonic()
+    if len(_hits) > 10_000:
+        _hits.clear()
+    q = _hits[request.client.host if request.client else "?"]
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= RATE_LIMIT:
+        raise HTTPException(429, "Too many messages. Please wait a minute and try again.")
+    q.append(now)
+
 
 # ── Chat API ─────────────────────────────────────────────────────────────────
 
@@ -34,7 +53,7 @@ class ChatIn(BaseModel):
     session_id: str | None = Field(default=None, max_length=64)
 
 
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(rate_limit)])
 def chat(body: ChatIn):
     sid = body.session_id if body.session_id in sessions else uuid.uuid4().hex
     if sid not in sessions:

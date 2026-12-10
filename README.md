@@ -18,7 +18,7 @@ Prices are never guessed by the AI. Every premium comes from a deterministic pri
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env            # add OPENROUTER_API_KEY or GROQ_API_KEY, and ADMIN_PASSWORD
+cp .env.example .env            # add GROQ_API_KEY (or OPENROUTER_API_KEY), and ADMIN_PASSWORD
 python main.py                  # terminal chat
 uvicorn server:app --port 8000  # web: demo page + widget at http://localhost:8000
 ```
@@ -69,12 +69,17 @@ test_agent.py        self-check
 
 ## Tech
 
-Python 3.10+, FastAPI, LangChain + ChromaDB + sentence-transformers (all-MiniLM-L6-v2) for RAG, and any OpenAI-compatible LLM: Llama 3.1 8B by default, which you can change with `LLM_MODEL`.
+Python 3.10+, FastAPI, LangChain + ChromaDB + sentence-transformers (all-MiniLM-L6-v2) for RAG, and any OpenAI-compatible LLM: Qwen 3.8 27B on Groq by default (reasoning off, ~0.4s per call), which you can change with `LLM_MODEL`. If that model is rate-limited, each call retries once on `openai/gpt-oss-20b` (`LLM_FALLBACK_MODEL`), which has its own allowance on Groq.
+
+**Limits to know about**
+
+- **Groq free tier:** about 1,000 output tokens a minute per model, which is enough for testing and a demo. For real traffic, move to Groq's paid Developer tier.
+- **Chat rate limit:** each visitor IP gets `CHAT_RATE_LIMIT` messages a minute (default 15).
 
 ## Not included yet
 
 - Sessions are in memory, so a server restart clears open chats. Move them to Redis if you run several servers.
-- There's no rate limiting on `/api/chat`. Add it before putting the widget on a public site, since every message costs LLM credits.
+- The rate limit is per process and keyed on the direct client IP. Behind a proxy or load balancer, key it on `X-Forwarded-For` instead.
 - Policy Q&A only knows the motor and life PDFs. Add home, health and travel policy PDFs to `data/pdfs/` and delete `vectorstore/` to rebuild.
 
 MIT License.

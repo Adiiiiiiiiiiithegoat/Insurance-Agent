@@ -84,5 +84,22 @@ assert state["lang"] == "ar" and "إليك عرض السعر" in replies[-1] and
 state, replies = run("travel", "banana")
 assert replies[1].startswith("Sorry, I didn't catch that. How many days"), replies[1]
 
-assert len(utils.logger.read_history()) == 3
+# Regression: "no" while age is being asked must not become age 0 (age can legitimately be 0)
+state, replies = run("health", "standard", "لا")
+assert state["schema"]["age"] is None and replies[-1].startswith("عذراً، لم أفهم"), (state["schema"], replies[-1])
+
+# One number in a short sentence is read; "10k" and years are left to the model
+qa = agent.collector.quick_answer
+assert qa(generic.empty_schema("health"), "age of the main member", "عمري ٣٥ سنة".translate(ARABIC_DIGITS)) == {"age": 35}
+assert qa(motor, "driver age", "I'm 30") == {"driver_age": 30}
+assert qa(motor, "car value in OMR", "about 10k") is None
+assert qa(motor, "years of driving experience", "since 2015") is None
+assert qa(life, "occupation risk level (low risk = office/student/retired, medium risk = driver/nurse/sales, "
+                "high risk = construction/military/mining)", "Low risk") == {"occupation_risk": "low_risk"}
+
+# The quote summary is readable
+state, replies = run("home", "villa", "100000", "20000", "yes", "none")
+assert "Security alarm: yes" in replies[-1], replies[-1]
+
+assert len(utils.logger.read_history()) == 4
 print("conversation checks passed")

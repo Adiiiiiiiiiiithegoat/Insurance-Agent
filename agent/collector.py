@@ -184,6 +184,7 @@ def get_next_question(schema, messages, force_field=None):
             next_field = missing[0]
         asked.append(next_field)
 
+    schema["_current"] = next_field
     question = question_for(schema.get("type", "motor"), next_field)
     if LANG.get() != "ar":
         return question
@@ -221,9 +222,12 @@ BUILTIN_FIELDS = {
     "gender (male or female)": ("gender", "choice", ["male", "female"]),
     "smoking status (do you smoke yes or no)": ("smoker", "bool", None),
     "health class (excellent, good, average, or below average)": ("health_class", "choice", ["excellent", "good", "average", "below_average"]),
+    "occupation risk level (low risk = office/student/retired, medium risk = driver/nurse/sales, high risk = construction/military/mining)":
+        ("occupation_risk", "choice", ["low_risk", "medium_risk", "high_risk"]),
 }
 CHOICE_ALIASES = {"comp": "comprehensive", "full": "comprehensive", "third party": "third_party", "tpl": "third_party",
-                  "whole life": "whole_life", "universal life": "universal_life", "below average": "below_average",
+                  "whole life": "whole_life", "low": "low_risk", "medium": "medium_risk", "mid": "medium_risk",
+                  "high": "high_risk", "low risk": "low_risk", "medium risk": "medium_risk", "high risk": "high_risk", "universal life": "universal_life", "below average": "below_average",
                   "ذكر": "male", "أنثى": "female", "انثى": "female", "شامل": "comprehensive", "ضد الغير": "third_party",
                   "شقة": "apartment", "فيلا": "villa", "تاون هاوس": "townhouse",
                   "أساسي": "basic", "اساسي": "basic", "قياسي": "standard", "متميز": "premium", "بريميوم": "premium",
@@ -244,7 +248,7 @@ def quick_answer(schema, label, message):
         field = generic.field_for_label(t, label)
         spec = generic.fields(t)[field]
         kind, options = spec["type"], spec.get("options")
-        if kind == "int" and spec.get("min", 1) == 0:
+        if spec.get("count"):
             kind = "count"  # "none" means 0
     elif label in BUILTIN_FIELDS:
         field, kind, options = BUILTIN_FIELDS[label]
@@ -256,7 +260,15 @@ def quick_answer(schema, label, message):
         if kind == "count" and msg in ZERO:
             return {field: 0}
         m = re.fullmatch(NUMBER, msg)
-        return {field: int(float(m.group(1).replace(",", "")))} if m else None
+        if m:
+            return {field: int(float(m.group(1).replace(",", "")))}
+        # One number in a short sentence ("I'm 30", "عمري 35 سنة"), but not "10k" or a year like 2015
+        nums = re.findall(r"\d[\d,]*(?:\.\d+)?", msg)
+        if len(nums) == 1 and len(msg) <= 40 and not re.search(r"\d\s*(k|m|thousand|million|ألف|الف|مليون)\b", msg):
+            n = int(float(nums[0].replace(",", "")))
+            if not (1950 <= n <= 2035 and "OMR" not in label):
+                return {field: n}
+        return None
     if kind == "bool":
         return {field: True} if msg in YES else {field: False} if msg in NO else None
     value = CHOICE_ALIASES.get(msg, msg.replace(" ", "_").replace("-", "_"))
@@ -268,8 +280,7 @@ def explain_insurance_term(term, insurance_type):
     result = _call_groq_raw(
         [{"role": "user", "content": f"""Explain "{term}" in the context of {insurance_type} insurance.
 Keep it to 2-3 sentences maximum.
-Be clear and simple — no jargon.
-End with "So which would you like to go with?" if it's a choice between options."""}],
+Be clear and simple — no jargon. Do not ask a question at the end."""}],
         max_tokens=150,
         temperature=0.3,
         reply=True

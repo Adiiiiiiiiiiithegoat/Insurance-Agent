@@ -78,8 +78,9 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, session_id: localStorage.getItem(KEY) }),
         });
-        if (!r.ok) throw new Error(r.status);
         const data = await r.json();
+        if (r.status === 429) { typing.remove(); add("bot", data.detail); return; }
+        if (!r.ok) throw new Error(r.status);
         localStorage.setItem(KEY, data.session_id);
         typing.remove();
         add("bot", data.reply);

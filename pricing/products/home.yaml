@@ -24,6 +24,7 @@ fields:
     question: Does the home have a monitored security alarm?
   claims_last_3_years:
     type: int
+    count: true               # "none" / "no" mean 0
     min: 0
     max: 20
     label: number of home insurance claims in the last 3 years

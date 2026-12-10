@@ -30,9 +30,20 @@
 ## Verify
 - [x] Self-check passes: pricing + full conversations offline (test_agent.py)
 - [x] Server checks: admin auth, rule save + rollback, history, chat API
-- [ ] Live LLM smoke test: needs a working key (OpenRouter credit or new Groq key)
+- [x] Live LLM smoke test on Groq: all five products, what-if, update, policy Q&A, Arabic
 - [ ] Look over the widget and admin page in a browser
 
+## Second pass (live test on Groq, Dec 10)
+- [x] Switch to Qwen 3.8 27B: Groq retired the Llama models
+- [x] Fall back to gpt-oss-20b when the main model is rate-limited
+- [x] Fix: "no" during the age question saved age 0
+- [x] Parse answers against the question actually asked
+- [x] Read one number in a short sentence; occupation risk words
+- [x] Shorter customer answers (free tier is 1,000 output tokens/min)
+
 ## Before going public
-- [ ] Rate-limit /api/chat
+- [x] Rate-limit /api/chat
+- [ ] Review home, health and travel prices (placeholders)
 - [ ] Home, health and travel policy PDFs for Q&A
+- [ ] Pick hosting and deploy (needs a server, not serverless: ChromaDB + embeddings)
+- [ ] Groq paid tier for real traffic

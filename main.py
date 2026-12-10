@@ -18,7 +18,7 @@ def call_groq_json(messages, max_tokens=150, temperature=0, context=""):
 
 def respond(messages):
     """Customer-facing answer, in the user's language."""
-    return call_groq(messages, max_tokens=1000, temperature=0.3, reply=True)
+    return call_groq(messages, max_tokens=500, temperature=0.3, reply=True)
 
 # ── RAG ───────────────────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ You can answer general questions on any topic, but you are especially knowledgea
 When policy excerpts are provided, base your insurance answers on those excerpts.
 If unsure about an insurance detail, say so honestly.
 Do not make up policy details not in the excerpts provided.
-Keep responses clear and concise. Answer directly without unnecessary elaboration."""
+Keep responses clear and concise: under 150 words, plain text, no headings. Answer directly."""
 
 # ── Intent Detection ──────────────────────────────────────────────────────────
 
@@ -114,8 +114,10 @@ def calculate_and_present(schema, messages):
         breakdown = generic.calculate(schema)
         quote_text = generic.format_quote(breakdown)
         log_quote(schema, breakdown["final_premium"])
-        profile_summary = "".join(f"\n- {spec['label'].split(' (')[0]}: {schema[f]}"
-                                  for f, spec in generic.fields(schema["type"]).items())
+        profile_summary = "".join(
+            f"\n- {f.replace('_', ' ').capitalize()}: "
+            f"{({True: 'yes', False: 'no'}[schema[f]] if isinstance(schema[f], bool) else schema[f])}"
+            for f in generic.fields(schema["type"]))
         profile_summary += f"\n- Add-ons: {', '.join(schema['addons']) or 'None'}"
     elif schema.get("type") == "life":
         breakdown = calculate_life_premium(schema)
@@ -166,8 +168,8 @@ def handle_quote_flow(user_message, messages, schema):
         schema = start_quote(insurance_type, schema)  # then read any details they already gave
 
     missing = missing_fields(schema)
+    current_field = schema.get("_current") if schema.get("_current") in missing else (missing or [None])[0]
     if missing:
-        current_field = missing[0]
         intent = detect_mid_question_intent(user_message, current_field)
 
         if intent == "B":
@@ -178,13 +180,13 @@ def handle_quote_flow(user_message, messages, schema):
             return full_answer, schema, True
 
     before = {k: v for k, v in schema.items() if not k.startswith("_")}
-    plain = quick_answer(schema, missing[0], user_message) if missing else None
+    plain = quick_answer(schema, current_field, user_message) if missing else None
     schema.update(plain or extract_schema_from_conversation(messages, schema))
     coerce(schema)
 
     understood_nothing = before == {k: v for k, v in schema.items() if not k.startswith("_")}
     if missing and schema.get("_asked_fields") and understood_nothing:  # ask the same thing again
-        again = get_next_question(schema, messages, force_field=missing[0])
+        again = get_next_question(schema, messages, force_field=current_field)
         sorry = "عذراً، لم أفهم ذلك. " if LANG.get() == "ar" else "Sorry, I didn't catch that. "
         return sorry + again, schema, True
 
