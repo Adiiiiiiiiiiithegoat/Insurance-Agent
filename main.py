@@ -23,14 +23,15 @@ def respond(messages):
 # ── RAG ───────────────────────────────────────────────────────────────────────
 
 def get_rag_context(user_message):
-    results = search(user_message, k=5)
+    query = user_message
+    if LANG.get() == "ar":  # the policy documents are in English; keyword search needs English words
+        query = call_groq([{"role": "user", "content": "Translate this insurance question into English. "
+                            f"Write only the translation.\n\n{user_message}"}], max_tokens=80) or user_message
+    results = search(query, k=5)
     if not results:
         return None
-    context = ""
-    for i, result in enumerate(results):
-        context += f"\n[Excerpt {i+1} - Page {result.metadata.get('page')}]\n"
-        context += result.page_content + "\n"
-    return context
+    return "".join(f"\n[Excerpt {i + 1} - {r['source']}, page {r['page'] + 1}]\n{r['text']}\n"
+                   for i, r in enumerate(results))
 
 # ── System Prompt ─────────────────────────────────────────────────────────────
 

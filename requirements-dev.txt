@@ -1,0 +1,5 @@
+# Local only: run the server, rebuild rag/chunks.json after changing PDFs
+-r requirements.txt
+uvicorn
+pypdf
+httpx

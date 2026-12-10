@@ -5,6 +5,7 @@ import tempfile
 import agent.collector
 import llm
 import main
+import storage
 import utils.logger
 from agent.schema import coerce, is_ready_for_quote, missing_fields
 from main import ARABIC_DIGITS, _parse_update_from_message, handle_turn, new_session, price, start_quote
@@ -60,7 +61,8 @@ print("pricing checks passed")
 # ── Whole quote conversations with the LLM switched off ──────────────────────
 # Plain answers are parsed by rules, so quoting still works when the model is down.
 llm.ask = agent.collector._call_groq_raw = main.call_groq = lambda *a, **k: None
-utils.logger.HISTORY_PATH = os.path.join(tempfile.mkdtemp(), "history.jsonl")
+os.environ.pop("DATABASE_URL", None)  # local file storage for the check
+storage.HISTORY_PATH = os.path.join(tempfile.mkdtemp(), "history.jsonl")
 
 
 def run(*turns):

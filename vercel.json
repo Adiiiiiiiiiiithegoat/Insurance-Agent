@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "server.py": {
+      "excludeFiles": "{data/**,vectorstore/**,public/**,test_agent.py,rag/build_chunks.py,brag-output/**,README.pdf,*.md,.env*}"
+    }
+  }
+}

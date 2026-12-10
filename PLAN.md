@@ -41,9 +41,17 @@
 - [x] Read one number in a short sentence; occupation risk words
 - [x] Shorter customer answers (free tier is 1,000 output tokens/min)
 
+## Vercel deploy
+- [ ] Full-page chat website (public/, served by Vercel's CDN)
+- [ ] Stateless sessions: signed state round-trips through the browser
+- [ ] Quote history + rule edits in Postgres (files when run locally)
+- [ ] Lightweight policy search (BM25 over pre-extracted text; drop torch/Chroma)
+- [ ] pyproject.toml + vercel.json for the FastAPI entrypoint
+- [ ] Provision Neon Postgres, set env vars, deploy
+- [ ] Live check on the deployed URL
+
 ## Before going public
 - [x] Rate-limit /api/chat
 - [ ] Review home, health and travel prices (placeholders)
 - [ ] Home, health and travel policy PDFs for Q&A
-- [ ] Pick hosting and deploy (needs a server, not serverless: ChromaDB + embeddings)
 - [ ] Groq paid tier for real traffic

@@ -1,0 +1,4 @@
+# Vercel: the FastAPI app is `app` in server.py (main.py is the terminal chat, not the web app).
+# Dependencies are in requirements.txt.
+[tool.vercel]
+entrypoint = "server:app"

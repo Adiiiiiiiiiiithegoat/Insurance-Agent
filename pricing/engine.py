@@ -1,17 +1,12 @@
-import yaml
 import os
 
-# ── Load rules once at import time — not on every calculation ────────────────
-_rules = None
+import storage
+
+RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules.yaml")
 
 
 def load_rules():
-    global _rules
-    if _rules is None:
-        rules_path = os.path.join(os.path.dirname(__file__), "rules.yaml")
-        with open(rules_path, "r") as f:
-            _rules = yaml.safe_load(f)
-    return _rules
+    return storage.rules("motor", RULES_PATH)  # admin edit if any, else the YAML file
 
 
 def get_age_loading(age, rules):

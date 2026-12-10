@@ -1,82 +1,50 @@
-from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
-from rag.loader import load_all_pdfs
+"""Policy search: BM25 keyword ranking over rag/chunks.json (built by rag/build_chunks.py).
+ponytail: keyword search, no embeddings; fine for a few policy PDFs. Swap in pgvector if the library grows."""
+import json
+import math
 import os
+import re
+from collections import Counter
 
-# Absolute path — works regardless of which directory the app is launched from
-VECTORSTORE_PATH = os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectorstore")
-)
-
-# Renamed: stores all insurance types, not just motor
-COLLECTION_NAME = "insurance_policies"
-
-# ── Singletons: load once, reuse forever ─────────────────────────────────────
-_vectorstore = None
-_embeddings = None
+CHUNKS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chunks.json")
+STOP = set("""a an the and or of to in on for is are was be by with as at it this that from if any not no
+do does i my me we our you your can will would should what which how who when where why there their
+under policy insurance cover covered""".split())
+_index = None
 
 
-def get_embedding_model():
-    """Load embedding model once and cache it."""
-    global _embeddings
-    if _embeddings is None:
-        print("Loading embedding model...")
-        _embeddings = HuggingFaceEmbeddings(
-            model_name="sentence-transformers/all-MiniLM-L6-v2"
-        )
-        print("Embedding model loaded!")
-    return _embeddings
+def _tokens(text):
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP and len(w) > 1]
 
 
-def build_vectorstore():
-    print("Building vectorstore from PDFs...")
-    chunks = load_all_pdfs()
-    embeddings = get_embedding_model()
-    vectorstore = Chroma.from_documents(
-        documents=chunks,
-        embedding=embeddings,
-        collection_name=COLLECTION_NAME,
-        persist_directory=VECTORSTORE_PATH
-    )
-    print(f"Vectorstore built! {len(chunks)} chunks stored.")
-    return vectorstore
+def _load():
+    global _index
+    if _index is None:
+        with open(CHUNKS_PATH, encoding="utf-8") as f:
+            chunks = json.load(f)
+        docs = [Counter(_tokens(c["text"])) for c in chunks]
+        df = Counter(w for d in docs for w in d)
+        avg = sum(sum(d.values()) for d in docs) / max(len(docs), 1)
+        _index = (chunks, docs, df, avg)
+    return _index
 
 
-def load_vectorstore():
-    embeddings = get_embedding_model()
-    return Chroma(
-        collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
-        persist_directory=VECTORSTORE_PATH
-    )
-
-
-def get_vectorstore():
-    """Return the singleton vectorstore, building it if needed."""
-    global _vectorstore
-    if _vectorstore is not None:
-        return _vectorstore
-
-    if os.path.exists(VECTORSTORE_PATH):
-        print("Vectorstore found, loading...")
-        _vectorstore = load_vectorstore()
-    else:
-        print("No vectorstore found, building from PDFs...")
-        _vectorstore = build_vectorstore()
-
-    return _vectorstore
-
-
-def search(query, k=3):
-    vectorstore = get_vectorstore()
-    return vectorstore.similarity_search(query, k=k)
+def search(query, k=5, k1=1.5, b=0.75):
+    """Top-k chunks as dicts: {"text", "source", "page"}."""
+    chunks, docs, df, avg = _load()
+    n, terms = len(docs), set(_tokens(query))
+    scores = []
+    for i, d in enumerate(docs):
+        length, s = sum(d.values()), 0.0
+        for t in terms:
+            if t in d:
+                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+                s += idf * d[t] * (k1 + 1) / (d[t] + k1 * (1 - b + b * length / avg))
+        if s:
+            scores.append((s, i))
+    return [chunks[i] for _, i in sorted(scores, reverse=True)[:k]]
 
 
 if __name__ == "__main__":
-    query = "is theft covered?"
-    print(f"\nSearching for: '{query}'")
-    results = search(query)
-    for i, result in enumerate(results):
-        print(f"\n--- Result {i+1} ---")
-        print(result.page_content)
-        print(f"Page: {result.metadata.get('page')}")
+    for r in search("is theft covered under comprehensive?", k=3):
+        print(f"--- {r['source']} p{r['page']}\n{r['text'][:300]}\n")

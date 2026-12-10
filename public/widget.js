@@ -1,8 +1,9 @@
-/* Insurance Agent chat widget. Embed on any site:
-   <script src="https://YOUR-SERVER/widget.js" defer></script> */
+/* Insurance Agent chat.
+   Floating bubble on any site:  <script src="https://YOUR-SITE/widget.js" defer></script>
+   Full-page chat:               <div id="insurance-agent"></div> + the same script tag */
 (() => {
   const API = new URL(document.currentScript.src).origin;
-  const KEY = "insurance_agent_session";
+  let state = null;  // signed conversation state from the server; a page reload starts a new chat
 
   const css = `
     :host { all: initial; }
@@ -15,6 +16,12 @@
       height: min(560px, calc(100vh - 120px)); background: #fff; border-radius: 14px; display: flex;
       flex-direction: column; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.25); z-index: 2147483000; }
     .panel[hidden] { display: none; }
+    .panel.inline { position: static; width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+    .panel.inline .close { display: none; }
+    .panel.inline .log { padding: 16px max(16px, calc((100% - 760px) / 2)); }
+    .panel.inline .msg { font-size: 15px; }
+    .panel.inline .chips, .panel.inline form { padding-left: max(12px, calc((100% - 760px) / 2));
+      padding-right: max(12px, calc((100% - 760px) / 2)); }
     header { background: #0f5c4d; color: #fff; padding: 12px 14px; font-weight: 600; display: flex;
       justify-content: space-between; align-items: center; }
     header button { background: none; border: 0; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; }
@@ -33,8 +40,10 @@
     form button:disabled { opacity: .5; cursor: default; }`;
 
   function mount() {
+    const inline = document.getElementById("insurance-agent");
     const host = document.createElement("div");
-    document.body.appendChild(host);
+    if (inline) host.style.height = "100%";
+    (inline || document.body).appendChild(host);
     const root = host.attachShadow({ mode: "open" });  // styles can't leak in or out of the host site
     root.innerHTML = `<style>${css}</style>
       <button class="fab" aria-label="Open insurance assistant" aria-expanded="false">💬</button>
@@ -48,6 +57,7 @@
           <button type="submit">Send</button></form>
       </div>`;
     const $ = (s) => root.querySelector(s);
+    if (inline) { $(".fab").remove(); $(".panel").classList.add("inline"); $(".panel").hidden = false; }
     const fab = $(".fab"), panel = $(".panel"), log = $(".log"), form = $("form"),
       input = $("input"), send = $("form button"), chips = $(".chips");
 
@@ -76,12 +86,12 @@
       try {
         const r = await fetch(API + "/api/chat", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, session_id: localStorage.getItem(KEY) }),
+          body: JSON.stringify({ message: text, state }),
         });
         const data = await r.json();
         if (r.status === 429) { typing.remove(); add("bot", data.detail); return; }
         if (!r.ok) throw new Error(r.status);
-        localStorage.setItem(KEY, data.session_id);
+        state = data.state;
         typing.remove();
         add("bot", data.reply);
       } catch (e) {
@@ -109,10 +119,11 @@
       fab.textContent = open ? "×" : "💬";
       if (open) input.focus();
     }
+    form.onsubmit = (e) => { e.preventDefault(); ask(input.value); };
+    if (inline) { input.focus(); return; }
     fab.onclick = () => toggle(panel.hidden);
     $(".close").onclick = () => { toggle(false); fab.focus(); };
     panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); fab.focus(); } });
-    form.onsubmit = (e) => { e.preventDefault(); ask(input.value); };
   }
 
   document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);

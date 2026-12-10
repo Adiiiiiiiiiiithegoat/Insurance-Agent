@@ -1,0 +1,11 @@
+# Never upload secrets or local data
+.env
+.env.*
+!.env.example
+quote_history.jsonl
+vectorstore/
+__pycache__/
+*.pyc
+data/
+brag-output/
+test_agent.py

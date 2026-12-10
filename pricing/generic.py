@@ -6,10 +6,9 @@ Add a new insurance type by dropping in a YAML file; no code changes."""
 import glob
 import os
 
-import yaml
+import storage
 
 PRODUCTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "products")
-_cache = {}
 
 
 def products():
@@ -18,15 +17,12 @@ def products():
                   for p in glob.glob(os.path.join(PRODUCTS_DIR, "*.yaml")))
 
 
+def path(name):
+    return os.path.join(PRODUCTS_DIR, f"{name}.yaml")
+
+
 def load(name):
-    if name not in _cache:
-        with open(os.path.join(PRODUCTS_DIR, f"{name}.yaml"), encoding="utf-8") as f:
-            _cache[name] = yaml.safe_load(f)
-    return _cache[name]
-
-
-def clear_cache():
-    _cache.clear()
+    return storage.rules(name, path(name))  # admin edit if any, else the YAML file
 
 
 def fields(name):
